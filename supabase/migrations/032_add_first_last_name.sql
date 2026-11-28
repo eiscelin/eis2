@@ -3,6 +3,9 @@
 
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS first_name TEXT;
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS last_name TEXT;
+-- The mobile number rides along with the identity. 009 adds this column, but a
+-- database that skipped it would make the media upload fail on "phone"
+ALTER TABLE public.users ADD COLUMN IF NOT EXISTS phone TEXT;
 
 -- The first picture or video a member sends carries the identity an admin
 -- approves against; later submissions leave those columns as they are

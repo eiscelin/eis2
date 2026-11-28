@@ -680,7 +680,7 @@ Pages.profileTab = function(main, user) {
     } catch (e) {
       restore();
       const message = String(e.message || e);
-      showToast(/submit_profile_media|set_profile_media/.test(message)
+      showToast(/submit_profile_media|set_profile_media|does not exist/.test(message)
         ? 'Run 008_add_admin_controls.sql and 032_add_first_last_name.sql in Supabase, then try again'
         : 'Could not update your ' + label + ': ' + message, 'error', 6000);
     } finally {
