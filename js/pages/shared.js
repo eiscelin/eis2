@@ -123,7 +123,10 @@ function fbImageUrl(url, width) {
   if (!width || !/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(src)) return src;
   if (/\/image\/upload\/[^/]*(f_auto|q_auto|w_\d)/.test(src)) return src;
   // A lite device is handed a smaller picture for the same slot
-  const w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+  let w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+  // A phone draws every slot in a narrow column, so a 960px copy is already
+  // sharp there and arrives far sooner over mobile data
+  if (w && window.innerWidth < 700) w = Math.min(w, 960);
   return src.replace('/image/upload/', '/image/upload/f_auto,q_auto,c_limit,w_' + w + '/');
 }
 
@@ -134,7 +137,10 @@ function fbVideoUrl(url, width) {
   const src = String(url || '');
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
-  const w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
+  let w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
+  // A phone plays a clip in a narrow column: 720px starts playing a whole lot
+  // sooner than the wide desktop copy
+  if (w && window.innerWidth < 700) w = Math.min(w, 720);
   const params = 'q_auto,f_auto' + (w ? ',c_limit,w_' + w : '');
   return src.replace('/video/upload/', '/video/upload/' + params + '/');
 }
@@ -250,6 +256,9 @@ function fmtDate(d) {
 
 // Shrink a photo in the browser before uploading it (longest side capped)
 function shrinkImage(file, maxSide = 1400) {
+  // Nothing is uploaded with a side over 1600px: a phone sends a fraction of
+  // the bytes, and every slot in the app still shows it sharp
+  maxSide = Math.min(maxSide || 1400, 1600);
   // A phone picture is often 50 megapixels, and decoding one whole is what
   // makes a phone stop answering. A big file is decoded straight down to the
   // size that is kept; anything smaller takes the plain resize.
@@ -261,7 +270,7 @@ function shrinkImage(file, maxSide = 1400) {
 
 function canvasToJpeg(canvas) {
   return new Promise((resolve, reject) => canvas.toBlob(
-    blob => (blob ? resolve(blob) : reject(new Error('that file is not an image'))), 'image/jpeg', 0.85
+    blob => (blob ? resolve(blob) : reject(new Error('that file is not an image'))), 'image/jpeg', 0.82
   ));
 }
 
