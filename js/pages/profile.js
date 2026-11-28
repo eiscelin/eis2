@@ -9,13 +9,19 @@ function fbRoleLabel(role) {
 }
 
 Pages.profileTab = function(main, user) {
-  const name = user.full_name || user.username || 'Member';
+  const name = fbDisplayName(user);
 
   const brand = fbBrand();
   let avatarUrl = user.avatar_url || '';
   let coverUrl = user.cover_url || '';
   let mediaSaving = false;
   const isVideo = url => /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(String(url));
+
+  // The heading under the picture or video: first and last name when known
+  function paintName() {
+    const heading = main.querySelector('.fb-profile-name');
+    if (heading) heading.textContent = fbDisplayName(user);
+  }
 
   // Tells the owner that a picture or video is waiting for an admin
   function paintMediaNote() {
@@ -37,7 +43,7 @@ Pages.profileTab = function(main, user) {
     if (!sb || !user.id || mediaSaving) return;
     try {
       const { data } = await sb.from('users')
-        .select('avatar_url, cover_url, avatar_review_status, cover_review_status')
+        .select('avatar_url, cover_url, avatar_review_status, cover_review_status, full_name, first_name, last_name')
         .eq('id', user.id)
         .single();
       if (!data || mediaSaving) return;
@@ -50,13 +56,24 @@ Pages.profileTab = function(main, user) {
         avatar_url: nextAvatar,
         cover_url: nextCover,
         avatar_review_status: data.avatar_review_status || 'none',
-        cover_review_status: data.cover_review_status || 'none'
+        cover_review_status: data.cover_review_status || 'none',
+        full_name: data.full_name || '',
+        first_name: data.first_name || '',
+        last_name: data.last_name || ''
       });
-      if (Auth.currentUser) localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
+      if (Auth.currentUser) {
+        Object.assign(Auth.currentUser, {
+          full_name: user.full_name,
+          first_name: user.first_name,
+          last_name: user.last_name
+        });
+        localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
+      }
       if (changed) {
         paintAvatar();
         paintCover();
       }
+      paintName();
       paintMediaNote();
     } catch { /* keep what the profile already shows */ }
   }
@@ -212,7 +229,7 @@ Pages.profileTab = function(main, user) {
   });
 
   main.querySelector('#pfShare').addEventListener('click', () => {
-    fbShareLink(fbProfileLink(user.username), name);
+    fbShareLink(fbProfileLink(user.username), fbDisplayName(user));
   });
 
   main.querySelector('#pfLogout').addEventListener('click', () => Auth.logout());
@@ -221,10 +238,7 @@ Pages.profileTab = function(main, user) {
 
   if (window.PersonalInfo) {
     PersonalInfo.render(main.querySelector('#pfPersonal'), user, {
-      onSaved: saved => {
-        const heading = main.querySelector('.fb-profile-name');
-        if (heading) heading.textContent = saved.full_name || user.username;
-      }
+      onSaved: () => paintName()
     });
   }
 
@@ -656,6 +670,7 @@ Pages.profileTab = function(main, user) {
       }
       paintAvatar();
       paintCover();
+      paintName();
       paintMediaNote();
 
       const review = fresh ? (kind === 'avatar' ? fresh.avatar_review_status : fresh.cover_review_status) : 'pending';

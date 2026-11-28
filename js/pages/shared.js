@@ -7,6 +7,17 @@ function fbEscape(value) {
   }[c]));
 }
 
+// The name shown under a profile picture or video: the first and last name
+// collected for verification win, then the full name, then the handle
+function fbDisplayName(user) {
+  if (!user) return 'Member';
+  const full = [user.first_name, user.last_name]
+    .map(part => String(part || '').trim())
+    .filter(Boolean)
+    .join(' ');
+  return full || user.full_name || user.username || 'Member';
+}
+
 // Followers are the member's friends — an accepted friend request is a follow,
 // so there is no follow button and no separate follower list. Every profile
 // shows at least 10,000 followers and 20,000 views; a member who passes either

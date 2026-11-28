@@ -3,7 +3,7 @@ var Pages = window.Pages || {};
 
 Pages.feedTab = function (main, user) {
   const brand = fbBrand();
-  const name = user.full_name || user.username;
+  const name = fbDisplayName(user);
   const firstName = String(name).split(' ')[0];
 
   // The member's own cover heads the home feed too, with a cover ad on it when
@@ -35,7 +35,7 @@ Pages.feedTab = function (main, user) {
         <div class="fb-profile-head fb-feed-head">
           <div class="fb-avatar fb-profile-avatar" id="feedAvatar">${avatarHtml()}</div>
           <div class="fb-profile-id">
-            <div class="fb-profile-name">${fbEscape(name)}</div>
+            <div class="fb-profile-name" id="feedProfileName">${fbEscape(name)}</div>
             <div class="fb-profile-meta">@${fbEscape(user.username)} · <span id="feedFollowerCount" class="fb-followers">…</span></div>
           </div>
         </div>
@@ -64,21 +64,27 @@ Pages.feedTab = function (main, user) {
   });
 
   // An admin approval lands in the database, not in the session saved on this
-  // device, so the picture or clip is read again for the feed header
+  // device, so the picture, clip and name are read again for the feed header
   (async () => {
     if (!sb || !user.id) return;
     try {
-      const { data } = await sb.from('users').select('avatar_url').eq('id', user.id).single();
-      const next = (data && data.avatar_url) || '';
-      if (!next || next === avatarUrl) return;
-      avatarUrl = next;
-      user.avatar_url = next;
+      const { data } = await sb.from('users')
+        .select('avatar_url, full_name, first_name, last_name')
+        .eq('id', user.id)
+        .single();
+      if (!data) return;
+      const fields = ['avatar_url', 'full_name', 'first_name', 'last_name'];
+      if (!fields.some(key => (data[key] || '') !== (user[key] || ''))) return;
+      fields.forEach(key => { user[key] = data[key] || ''; });
+      avatarUrl = user.avatar_url;
       if (Auth.currentUser) {
-        Auth.currentUser.avatar_url = next;
+        fields.forEach(key => { Auth.currentUser[key] = user[key]; });
         localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
       }
       const avatarEl = main.querySelector('#feedAvatar');
       if (avatarEl) avatarEl.innerHTML = avatarHtml();
+      const nameEl = main.querySelector('#feedProfileName');
+      if (nameEl) nameEl.textContent = fbDisplayName(user);
     } catch { /* keep the picture the feed already shows */ }
   })();
 
