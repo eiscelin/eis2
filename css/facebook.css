@@ -1602,14 +1602,15 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   /* The menu button is the main way around on a phone, so it gets a solid
      accent face instead of blending into the dark bar */
   .fb-topbar .fb-burger {
-    width: 40px; height: 40px;
-    background: var(--fb-blue);
+    width: 48px; height: 48px;
+    background: #f97316;
     color: #fff;
-    box-shadow: 0 2px 10px rgba(24, 119, 242, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    box-shadow: 0 3px 14px rgba(249, 115, 22, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
   }
   .fb-topbar .fb-burger:hover,
-  .fb-topbar .fb-burger:active { background: var(--fb-blue-hover); }
-  .fb-topbar .fb-burger svg { width: 22px; height: 22px; }
+  .fb-topbar .fb-burger:active { background: #ea580c; }
+  .fb-topbar .fb-burger svg { width: 28px; height: 28px; }
+  .fb-topbar .fb-burger svg path { stroke-width: 3.2; }
   .fb-topbar > .fb-topbar-right { margin-left: auto; }
   .fb-brand-name { font-size: 1rem; }
   .fb-main { padding: 0.35rem 0.35rem 98px; }
