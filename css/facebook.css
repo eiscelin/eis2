@@ -3378,3 +3378,58 @@ html.fb-lite .fb-overlay-sound {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+/* ===================== Post options (edit / delete) ===================== */
+/* The author of a post and an admin get this menu in the card head */
+.fb-post-menu { position: relative; display: inline-flex; z-index: 12; }
+.fb-post-more {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: none; background: transparent; color: var(--fb-muted);
+  font-size: 1.15rem; line-height: 1; cursor: pointer;
+}
+.fb-post-more:hover, .fb-post-more[aria-expanded="true"] { background: var(--fb-hover); color: var(--fb-text); }
+.fb-post-menu-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
+  width: 190px; padding: 0.35rem;
+  background: var(--fb-card); border: 1px solid var(--fb-line);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.fb-post-menu-list[hidden] { display: none; }
+.fb-post-menu-list button {
+  display: flex; align-items: center; gap: 0.45rem; width: 100%;
+  padding: 0.45rem 0.55rem; border: none; border-radius: 8px;
+  background: none; color: var(--fb-text);
+  font: inherit; font-size: 0.88rem; font-weight: 600;
+  text-align: left; cursor: pointer;
+}
+.fb-post-menu-list button:hover { background: var(--fb-hover); }
+.fb-post-menu-list button[data-act="delete-post"] { color: #ff7a8f; }
+
+/* The edit dialog: the post's words, its photo or video, and Save */
+.fb-edit-modal .fb-share-main { padding: 0.85rem 1rem 0.25rem; }
+.fb-edit-user { display: flex; align-items: center; gap: 0.55rem; }
+.fb-edit-name { font-weight: 600; font-size: 0.95rem; color: var(--fb-text); }
+.fb-edit-text {
+  display: block; width: 100%; min-height: 84px; margin-top: 0.6rem;
+  padding: 0.55rem 0.65rem; resize: none;
+  background: var(--fb-elevated); border: 1px solid var(--fb-line);
+  border-radius: 10px; outline: none;
+  color: var(--fb-text); font: inherit; font-size: 0.95rem;
+}
+.fb-edit-text:focus { border-color: var(--fb-blue); }
+.fb-edit-media {
+  margin-top: 0.6rem; border-radius: 10px;
+  overflow: hidden; background: var(--fb-line-soft);
+}
+.fb-edit-media[hidden] { display: none; }
+.fb-edit-media img, .fb-edit-media video {
+  display: block; width: 100%; max-height: 300px;
+  object-fit: contain; background: transparent;
+}
+.fb-edit-tools { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.7rem 0 0.2rem; }
+.fb-edit-tools .fb-btn { padding: 0.4rem 0.8rem; font-size: 0.84rem; }
+.fb-edit-tools .fb-btn[hidden] { display: none; }
+.fb-edit-remove { color: #ff7a8f; }
+.fb-edit-modal .fb-share-foot { gap: 0.5rem; padding-top: 0.85rem; }
+.fb-edit-modal .fb-share-foot .fb-btn { padding: 0.55rem 1rem; }

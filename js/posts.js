@@ -540,6 +540,9 @@ Posts.card = function (post, ctx) {
   const canHideAuthor = !!ctx.friendsOnly && !!viewer.id
     && String(post.user_id) !== String(viewer.id)
     && !!ctx.friendIds && ctx.friendIds.has(String(post.user_id));
+  // The member who wrote the post, or an admin, can change or delete it
+  const canManage = !!viewer.id && (String(post.user_id) === String(viewer.id)
+    || (typeof AdminModerate !== 'undefined' && AdminModerate.can()));
 
   return `<article class="fb-card fb-post-card" data-post="${fbEscape(post.id)}">
     <div class="fb-post-head">
@@ -548,9 +551,16 @@ Posts.card = function (post, ctx) {
         <a class="fb-post-name" href="${postProfileHref(authorUsername)}">${fbEscape(authorName)}</a>
         <div class="fb-post-time">${fbEscape(postTimeAgo(post.created_at))} · <span title="${audience.label}" aria-label="${audience.label}">${audience.icon}</span></div>
       </div>
-      ${(canHideAuthor || showFaceSwitches) ? `<span class="fb-post-toggles">
+      ${(canHideAuthor || showFaceSwitches || canManage) ? `<span class="fb-post-toggles">
         ${canHideAuthor ? `<button class="fb-post-hide" type="button" data-act="hide-author" data-author="${fbEscape(post.user_id)}" title="Hide posts from ${fbEscape(authorName)}" aria-label="Hide posts from ${fbEscape(authorName)}">✕</button>` : ''}
         ${showFaceSwitches ? `${postFaceAnimSwitch(post.id, faceOff)}${postRxSoundSwitch(post.id, rxSoundOn(post.id))}` : ''}
+        ${canManage ? `<span class="fb-post-menu">
+          <button class="fb-post-more" type="button" data-act="post-menu" aria-haspopup="true" aria-expanded="false" aria-label="Post options" title="Post options">⋯</button>
+          <div class="fb-post-menu-list" data-post-menu hidden>
+            <button type="button" data-act="edit-post"><span aria-hidden="true">✏️</span> Edit post</button>
+            <button type="button" data-act="delete-post"><span aria-hidden="true">🗑️</span> Delete post</button>
+          </div>
+        </span>` : ''}
       </span>` : ''}
     </div>
     ${post.content ? `<div class="fb-post-text">${fbEscape(post.content)}</div>` : ''}
@@ -1466,6 +1476,63 @@ Posts.mount = function (listEl, opts) {
     await refreshCard(postId);
   }
 
+  // ---------- Changing or deleting a post ----------
+  // Only the member who wrote the post and an admin get the post menu
+  function canManagePost(post) {
+    return !!post && !!viewer.id && (String(post.user_id) === String(viewer.id)
+      || (typeof AdminModerate !== 'undefined' && AdminModerate.can()));
+  }
+
+  function closePostMenus() {
+    listEl.querySelectorAll('[data-post-menu]').forEach(menu => { menu.hidden = true; });
+    listEl.querySelectorAll('[data-act="post-menu"]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
+  }
+
+  function togglePostMenu(button) {
+    const menu = button.parentElement.querySelector('[data-post-menu]');
+    if (!menu) return;
+    const willOpen = menu.hidden;
+    closePostMenus();
+    menu.hidden = !willOpen;
+    button.setAttribute('aria-expanded', String(willOpen));
+  }
+
+  // Repaints one card with the words or media the member just saved
+  function replacePost(postId, changes) {
+    const key = String(postId);
+    const post = findPost(key);
+    if (!post) return;
+    Object.assign(post, changes);
+    const el = listEl.querySelector(`[data-post="${key}"]`);
+    if (el) el.outerHTML = Posts.card(post, ctxFor(post));
+    Posts.startReactionTurns();
+    startCommentSpotlight();
+  }
+
+  function editPost(postId) {
+    const post = findPost(postId);
+    if (!post || !canManagePost(post)) return;
+    Posts.editPost(post, {
+      viewer,
+      onDone: changes => replacePost(postId, changes)
+    });
+  }
+
+  async function deletePost(postId) {
+    const post = findPost(postId);
+    if (!post || !canManagePost(post)) return;
+    const key = String(postId);
+    const removed = await Posts.deletePost(post, {
+      commentIds: (state.comments.get(key) || []).map(c => c.id)
+    });
+    if (!removed) return;
+    state.posts = state.posts.filter(p => String(p.id) !== key);
+    state.comments.delete(key);
+    state.reactions.delete(key);
+    const el = listEl.querySelector(`[data-post="${key}"]`);
+    if (el) el.remove();
+  }
+
   // Accepted friends of the signed-in member, used for the "Friends" audience.
   // The stories row asks for the same list, so it is fetched once per page load
   async function loadFriendIds() {
@@ -1739,6 +1806,8 @@ Posts.mount = function (listEl, opts) {
       if (!listEl.isConnected) return document.removeEventListener('click', onDocClick);
       // Tapping the phone's source sheet is not tapping away from the shelf
       if (e.target.closest('.fb-rx-source')) return;
+      // A click outside the post menu closes it
+      if (!e.target.closest('.fb-post-menu')) closePostMenus();
       if (!state.openPicker) return;
       if (e.target.closest('.fb-react-wrap.open')) return;
       closePickers();
@@ -1818,7 +1887,8 @@ Posts.mount = function (listEl, opts) {
     const actName = guarded ? (guarded.dataset.act || '') : '';
     const readOnlyAct = guarded && !guarded.classList.contains('fb-reaction-option')
       && (/^toggle-/.test(actName) || actName === 'focus-comment' || actName === 'show-author'
-        || actName === 'load-more');
+        || actName === 'load-more' || actName === 'post-menu' || actName === 'edit-post'
+        || actName === 'delete-post');
     if (guarded && !readOnlyAct && ReadOnlyMode.block('Reacting, commenting and sharing')) {
       e.preventDefault();
       return;
@@ -1888,6 +1958,15 @@ Posts.mount = function (listEl, opts) {
     }
     if (kind === 'edit-comment' && commentEl) return editComment(postId, commentEl);
     if (kind === 'delete-comment' && commentEl) return deleteComment(postId, commentEl.dataset.comment);
+    if (kind === 'post-menu') return togglePostMenu(act);
+    if (kind === 'edit-post') {
+      closePostMenus();
+      return editPost(postId);
+    }
+    if (kind === 'delete-post') {
+      closePostMenus();
+      return deletePost(postId);
+    }
     if (kind === 'share') {
       const post = findPost(postId);
       if (post) openShare(post);
