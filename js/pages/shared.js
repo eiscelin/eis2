@@ -8,13 +8,20 @@ function fbEscape(value) {
 }
 
 // Followers are the member's friends — an accepted friend request is a follow,
-// so there is no follow button and no separate follower list. Under 10,000 the
-// exact number stays private and only the range is shown; from 10,000 up the
-// count is shown exactly, with thousands separators (10,234 followers).
-function fbFollowerLabel(count) {
-  const n = Number(count) || 0;
-  if (n < 10000) return 'within 10,000 followers';
-  return n.toLocaleString('en-US') + ' followers';
+// so there is no follow button and no separate follower list. Every profile
+// shows at least 10,000 followers and 20,000 views; a member who passes either
+// number shows the exact count instead (10,234 followers / 20,002 views).
+var FB_FOLLOWER_FLOOR = 10000;
+var FB_VIEW_FLOOR = 20000;
+
+function fbStatCount(value, floor) {
+  const n = Number(value) || 0;
+  return Math.max(n, floor).toLocaleString('en-US');
+}
+
+function fbFollowerLabel(count, views) {
+  return fbStatCount(count, FB_FOLLOWER_FLOOR) + ' followers / '
+    + fbStatCount(views, FB_VIEW_FLOOR) + ' views';
 }
 
 // The landing page cover, used as the cover of members who have not picked one
