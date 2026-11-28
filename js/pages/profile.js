@@ -14,6 +14,7 @@ Pages.profileTab = function(main, user) {
   const brand = fbBrand();
   let avatarUrl = user.avatar_url || '';
   let coverUrl = user.cover_url || '';
+  let mediaSaving = false;
   const isVideo = url => /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(String(url));
 
   // Tells the owner that a picture or video is waiting for an admin
@@ -27,6 +28,37 @@ Pages.profileTab = function(main, user) {
     else if (user.cover_review_status === 'rejected') lines.push('⚠️ Cover was declined — choose another');
     note.innerHTML = lines.map(line => `<span>${fbEscape(line)}</span>`).join('');
     note.hidden = !lines.length;
+  }
+
+  // An approval is stored in the database, not in the session saved on this
+  // device. Read the media again when the profile opens, so an approved picture
+  // or video replaces the old one on a phone that has stayed logged in.
+  async function syncProfileMedia() {
+    if (!sb || !user.id || mediaSaving) return;
+    try {
+      const { data } = await sb.from('users')
+        .select('avatar_url, cover_url, avatar_review_status, cover_review_status')
+        .eq('id', user.id)
+        .single();
+      if (!data || mediaSaving) return;
+      const nextAvatar = data.avatar_url || '';
+      const nextCover = data.cover_url || '';
+      const changed = nextAvatar !== avatarUrl || nextCover !== coverUrl;
+      avatarUrl = nextAvatar;
+      coverUrl = nextCover;
+      Object.assign(user, {
+        avatar_url: nextAvatar,
+        cover_url: nextCover,
+        avatar_review_status: data.avatar_review_status || 'none',
+        cover_review_status: data.cover_review_status || 'none'
+      });
+      if (Auth.currentUser) localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
+      if (changed) {
+        paintAvatar();
+        paintCover();
+      }
+      paintMediaNote();
+    } catch { /* keep what the profile already shows */ }
   }
 
   // A profile picture can be a photo or a short video
@@ -503,6 +535,7 @@ Pages.profileTab = function(main, user) {
       return showToast('Connect the database to change your ' + label, 'error', 6000);
     }
 
+    mediaSaving = true;
     try {
       showToast('Updating ' + label + '…');
       if (video && file.size > 100 * 1024 * 1024) throw new Error('that video is larger than 100 MB');
@@ -557,6 +590,7 @@ Pages.profileTab = function(main, user) {
         ? 'Run 008_add_admin_controls.sql in Supabase, then try again'
         : 'Could not update your ' + label + ': ' + message, 'error', 6000);
     } finally {
+      mediaSaving = false;
       URL.revokeObjectURL(preview);
     }
   }
@@ -755,6 +789,7 @@ Pages.profileTab = function(main, user) {
 
   showTab('all');
   paintMediaNote();
+  syncProfileMedia();
   paintFollowerCount();
   loadPeople();
 };
