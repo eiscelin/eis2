@@ -513,9 +513,84 @@ Pages.profileTab = function(main, user) {
     });
   }
 
+  // The first picture or video is approved by an admin, who checks it against
+  // the member's first name, last name and mobile number. Those columns only
+  // exist once 032_add_first_last_name.sql has run, so the question waits for
+  // them instead of blocking a picture upload
+  let identityReady = null;
+  async function identitySupported() {
+    if (identityReady !== null) return identityReady;
+    if (!sb) return false;
+    const { error } = await sb.from('users').select('first_name').limit(1);
+    identityReady = !error;
+    return identityReady;
+  }
+
+  // Already answered? The session on this device may not carry the columns, so
+  // read them from the account the first time a picture is submitted
+  async function identityOnFile() {
+    if (user.first_name && user.last_name && user.phone) return true;
+    if (!sb || !user.id) return false;
+    const { data } = await sb.from('users')
+      .select('first_name, last_name, phone')
+      .eq('id', user.id)
+      .single();
+    if (!data) return false;
+    Object.assign(user, { first_name: data.first_name, last_name: data.last_name, phone: data.phone });
+    return !!(data.first_name && data.last_name && data.phone);
+  }
+
+  function askIdentity() {
+    return new Promise(resolve => {
+      const overlay = document.createElement('div');
+      overlay.className = 'cover-editor';
+      overlay.innerHTML = `
+        <div class="cover-editor-box fb-identity" role="dialog" aria-label="Your name and mobile number">
+          <h3>Before your picture is reviewed</h3>
+          <div class="form-group">
+            <label for="idFirst">First name <span class="req">*</span></label>
+            <input id="idFirst" type="text" autocomplete="given-name" value="${fbEscape(user.first_name || '')}">
+          </div>
+          <div class="form-group">
+            <label for="idLast">Last name <span class="req">*</span></label>
+            <input id="idLast" type="text" autocomplete="family-name" value="${fbEscape(user.last_name || '')}">
+          </div>
+          <div class="form-group">
+            <label for="idMobile">Mobile number <span class="req">*</span></label>
+            <input id="idMobile" type="tel" inputmode="tel" autocomplete="tel" value="${fbEscape(user.phone || '')}">
+          </div>
+          <p class="cover-editor-hint">Asked once — an admin checks these with your first profile picture or video.</p>
+          <div class="cover-editor-actions">
+            <button class="fb-btn fb-btn-secondary" id="idCancel" type="button">Cancel</button>
+            <button class="fb-btn fb-btn-primary" id="idSave" type="button">Continue</button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+      const first = overlay.querySelector('#idFirst');
+      const last = overlay.querySelector('#idLast');
+      const mobile = overlay.querySelector('#idMobile');
+      first.focus();
+      const close = result => { overlay.remove(); resolve(result); };
+      overlay.querySelector('#idCancel').addEventListener('click', () => close(null));
+      overlay.querySelector('#idSave').addEventListener('click', () => {
+        const first_name = first.value.trim();
+        const last_name = last.value.trim();
+        if (!first_name || !last_name) return showToast('Type your first and last name', 'error', 5000);
+        if (mobile.value.replace(/\D/g, '').length < 7) return showToast('Type your mobile number', 'error', 5000);
+        close({ first_name, last_name, mobile: mobile.value.trim() });
+      });
+    });
+  }
+
   async function saveMedia(kind, file, crop, cropSize) {
     if (!file) return;
     if (ReadOnlyMode.block('Uploading photos and videos')) return;
+    // A profile picture goes to an admin, so the first one asks who the member is
+    let identity = null;
+    if (kind === 'avatar' && await identitySupported() && !(await identityOnFile())) {
+      identity = await askIdentity();
+      if (!identity) return;
+    }
     const label = kind === 'avatar' ? 'profile picture' : 'cover';
     const video = String(file.type || '').startsWith('video/');
     const previous = kind === 'avatar' ? avatarUrl : coverUrl;
@@ -555,15 +630,19 @@ Pages.profileTab = function(main, user) {
           });
 
       // An admin reviews a new picture or video before it appears on the profile
-      const { error } = await sb.rpc('submit_profile_media', {
-        p_user_id: user.id,
-        p_kind: kind,
-        p_url: url
-      });
+      // The name and number ride along only on the first submission, so a
+      // database without 032 keeps the plain three-argument call
+      const rpcArgs = { p_user_id: user.id, p_kind: kind, p_url: url };
+      if (identity) {
+        rpcArgs.p_first_name = identity.first_name;
+        rpcArgs.p_last_name = identity.last_name;
+        rpcArgs.p_mobile = identity.mobile;
+      }
+      const { error } = await sb.rpc('submit_profile_media', rpcArgs);
       if (error) throw error;
 
       const { data: fresh } = await sb.from('users')
-        .select('avatar_url, cover_url, avatar_pending_url, cover_pending_url, avatar_review_status, cover_review_status')
+        .select('avatar_url, cover_url, avatar_pending_url, cover_pending_url, avatar_review_status, cover_review_status, first_name, last_name, phone')
         .eq('id', user.id)
         .single();
       if (fresh) {
@@ -587,7 +666,7 @@ Pages.profileTab = function(main, user) {
       restore();
       const message = String(e.message || e);
       showToast(/submit_profile_media|set_profile_media/.test(message)
-        ? 'Run 008_add_admin_controls.sql in Supabase, then try again'
+        ? 'Run 008_add_admin_controls.sql and 032_add_first_last_name.sql in Supabase, then try again'
         : 'Could not update your ' + label + ': ' + message, 'error', 6000);
     } finally {
       mediaSaving = false;

@@ -501,12 +501,18 @@ var Pages = window.Pages || {};
 
   function approvalCard(user, kind) {
     const url = kind === 'avatar' ? user.avatar_pending_url : user.cover_pending_url;
+    // The first submission carries the name and mobile number the admin checks
+    const who = [user.first_name, user.last_name].filter(Boolean).join(' ');
+    const contact = String(user.phone || '').trim();
     return `<article class="admin-approval">
       <div class="admin-approval-head">
         ${avatarHtml(user, 'admin-avatar-sm')}
         <div>
           <div class="admin-name">${fbEscape(nameOf(user))}</div>
           <div class="admin-handle">@${fbEscape(user.username || '')} · ${MEDIA_LABEL[kind]}</div>
+          ${who || contact
+            ? `<div class="admin-approval-who">${fbEscape(who)}${who && contact ? ' · ' : ''}${fbEscape(contact)}</div>`
+            : ''}
         </div>
       </div>
       <div class="admin-approval-media">

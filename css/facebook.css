@@ -772,6 +772,13 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
 .cover-editor-hint { margin-top: 0.45rem; color: var(--fb-muted); font-size: 0.8rem; }
 .cover-editor-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 0.95rem; }
 
+/* First picture or video: the admin's first approval is checked against the
+   member's first name, last name and mobile number */
+.fb-identity { width: min(420px, 100%); }
+.fb-identity .form-group { margin-bottom: 0.7rem; }
+.fb-identity .form-group label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.35rem; }
+.fb-identity .form-group input { width: 100%; padding: 0.55rem 0.7rem; font-size: 0.9rem; border-radius: 8px; }
+
 .fb-avatar-edit {
   position: absolute; right: 4px; bottom: 4px;
   width: 34px; height: 34px;
@@ -2094,6 +2101,8 @@ a.admin-tool { text-decoration: none; display: inline-flex; align-items: center;
 .admin-approvals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; padding: 0.9rem; }
 .admin-approval { border-radius: 12px; border: 1px solid var(--fb-line); background: rgba(0, 0, 0, 0.18); overflow: hidden; }
 .admin-approval-head { display: flex; align-items: center; gap: 0.55rem; padding: 0.7rem 0.75rem; }
+/* The name and mobile number a member gave with their first picture or video */
+.admin-approval-who { margin-top: 0.2rem; font-size: 0.8rem; font-weight: 700; color: var(--fb-text); }
 .admin-approval-media {
   position: relative; height: 210px;
   background: #000;
