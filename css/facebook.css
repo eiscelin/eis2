@@ -1697,6 +1697,9 @@ a.fb-person-img:hover { filter: brightness(1.1); }
     /* The counts answer their own taps instead of an ad button behind them */
     pointer-events: auto;
   }
+  /* The overlay clip's sound chip floats over the right end of this strip, so
+     the counts stop before it instead of running under the slider */
+  .fb-profile-head:has(.fb-overlay-sound) .fb-profile-meta { padding-right: 7.4rem; }
   .fb-profile-head > .fb-profile-actions {
     flex: 1 1 100%;
     width: 100%;
