@@ -2731,6 +2731,9 @@ a.fb-post-name:hover { text-decoration: underline; }
   .fb-reaction-option, .fb-reaction-option .fb-rx { width: 44px; height: 44px; }
   .fb-reaction-option:hover .fb-rx { transform: translateY(-10px) scale(1.3); }
   .fb-reaction-add { width: 44px; height: 44px; font-size: 1.2rem; }
+  /* A thumb needs a real target to open the reaction shelf: the caret was a
+     few pixels wide, so a phone could not reliably bring the shelf up */
+  .fb-react-more { font-size: 0.8rem; padding: 0.4rem 0.5rem; }
   .fb-post-act .fb-rx { width: 36px; height: 36px; }
   .fb-post-summary .fb-rx { width: 30px; height: 30px; }
   /* On a phone the growing reaction expands to the right of its slot instead of

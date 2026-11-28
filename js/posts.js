@@ -1552,13 +1552,18 @@ Posts.mount = function (listEl, opts) {
   // dialog, so the add button asks which one to open first. A computer keeps
   // the single file dialog it always had.
   function pickReactionFile() {
-    if (!window.matchMedia('(pointer: coarse)').matches) return pickFileFrom('image/*,video/*');
+    // A phone is not always a coarse pointer (a stylus, or a browser reporting
+    // a mouse): a touch screen on a small window gets the chooser too, so the
+    // add button always answers a thumb
+    const touch = window.matchMedia('(pointer: coarse)').matches
+      || ((navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 900);
+    if (!touch) return pickFileFrom('image/*,video/*');
     return new Promise(resolve => {
       const sheet = document.createElement('div');
       sheet.className = 'fb-rx-source';
       sheet.innerHTML = `<div class="fb-rx-source-panel" role="dialog" aria-label="Add a reaction">
         <button class="fb-rx-source-btn" type="button" data-source="library"><span aria-hidden="true">🖼️</span><span>Photo or video</span></button>
-        <button class="fb-rx-source-btn" type="button" data-source="photo"><span aria-hidden="true">📷</span><span>Take a photo</span></button>
+        <button class="fb-rx-source-btn" type="button" data-source="camera"><span aria-hidden="true">📷</span><span>Camera — photo or video</span></button>
         <button class="fb-rx-source-btn" type="button" data-source="record"><span aria-hidden="true">🎥</span><span>Record a video</span></button>
         <button class="fb-rx-source-btn fb-rx-source-cancel" type="button" data-source="cancel">Cancel</button>
       </div>`;
@@ -1574,10 +1579,12 @@ Posts.mount = function (listEl, opts) {
         }
         const source = btn.dataset.source;
         if (source === 'cancel') return close(null);
-        // Asked for inside the tap, so the phone opens the dialog itself
+        // Asked for inside the tap, so the phone opens the dialog itself. The
+        // camera is asked for photos and videos, so it opens with its video
+        // mode to hand as well as its shutter
         const file = source === 'library' ? await pickFileFrom('image/*,video/*')
-          : source === 'photo' ? await pickFileFrom('image/*', 'environment')
-            : await pickFileFrom('video/*', 'environment');
+          : source === 'record' ? await pickFileFrom('video/*', 'environment')
+            : await pickFileFrom('image/*,video/*', 'environment');
         close(file);
       });
       document.body.appendChild(sheet);
@@ -1720,7 +1727,17 @@ Posts.mount = function (listEl, opts) {
       // A phone shifts the page when its picker or camera closes: the shelf the
       // member is uploading from stays put through that
       if (rxPicking) return;
-      if (state.openPicker) closePickers();
+      if (!state.openPicker) return;
+      // A phone also nudges the page while a thumb rests on it, and its address
+      // bar slides on the smallest scroll. The shelf stays open like the one on
+      // a computer and only goes once its own post has been scrolled away
+      const open = listEl.querySelector('.fb-react-wrap.open');
+      if (open) {
+        const box = open.getBoundingClientRect();
+        const height = window.innerHeight || 0;
+        if (box.bottom > 0 && box.top < height) return;
+      }
+      closePickers();
     };
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKey);
