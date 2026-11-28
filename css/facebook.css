@@ -820,7 +820,9 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
   font-size: 3.4rem;
 }
 .fb-profile-id { padding-bottom: 0.6rem; min-width: 0; }
-.fb-profile-name { font-size: 2rem; font-weight: 800; line-height: 1.15; color: var(--fb-text); }
+.fb-profile-name { font-size: 2rem; font-weight: 800; line-height: 1.15; color: #b5651d; }
+/* The landing page shows the brand title with the same class, not a member name */
+.landing-profile .fb-profile-name { color: var(--fb-text); }
 .fb-profile-meta { color: var(--fb-muted); font-size: 0.92rem; margin-top: 0.2rem; }
 /* The follower count beside the name stands out in vivid white */
 .fb-profile-meta .fb-followers { color: #fff; font-weight: 700; font-size: 1.1rem; }
