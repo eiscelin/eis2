@@ -27,7 +27,7 @@
   function hintFor(err) {
     if (!setupMissing(err)) return 'Could not save: ' + String((err && err.message) || err || '');
     return /set_profile_names/i.test(String((err && err.message) || err || ''))
-      ? 'Run 033_save_profile_names.sql in Supabase, then try again'
+      ? 'Run 033_save_profile_names.sql and 034_add_middle_name.sql in Supabase, then try again'
       : 'Run 009_add_profile_details.sql in Supabase, then try again';
   }
 
@@ -44,6 +44,7 @@
         <h3 class="pi-title">Personal Information</h3>
         <form class="pi-form pi-details">
           <label class="pi-field">First Name<input name="first_name" type="text" maxlength="80" placeholder="First name" value="${esc(user.first_name || '')}"></label>
+          <label class="pi-field">Middle Name<input name="middle_name" type="text" maxlength="80" placeholder="Middle name" value="${esc(user.middle_name || '')}"></label>
           <label class="pi-field">Last Name<input name="last_name" type="text" maxlength="80" placeholder="Last name" value="${esc(user.last_name || '')}"></label>
           <label class="pi-field">Full Name<input name="full_name" type="text" maxlength="80" placeholder="Your full name" value="${esc(user.full_name || '')}"></label>
           <label class="pi-field">Age<input name="age" type="number" min="1" max="120" placeholder="Age" value="${esc(user.age == null ? '' : user.age)}"></label>
@@ -98,6 +99,7 @@
       btn.textContent = 'Saving…';
       const values = {
         first_name: fieldValue(fd, 'first_name') || null,
+        middle_name: fieldValue(fd, 'middle_name') || null,
         last_name: fieldValue(fd, 'last_name') || null,
         full_name: fieldValue(fd, 'full_name') || null,
         age,
@@ -106,12 +108,15 @@
         address: fieldValue(fd, 'address') || null
       };
       try {
-        // First and last name have their own columns, also filled in when the
-        // first picture or video was sent for approval
-        if (values.first_name !== (user.first_name || null) || values.last_name !== (user.last_name || null)) {
+        // First, middle and last name have their own columns, also filled in
+        // when the first picture or video was sent for approval
+        if (values.first_name !== (user.first_name || null)
+          || values.middle_name !== (user.middle_name || null)
+          || values.last_name !== (user.last_name || null)) {
           const { error: namesError } = await sb.rpc('set_profile_names', {
             p_user_id: user.id,
             p_first_name: values.first_name,
+            p_middle_name: values.middle_name,
             p_last_name: values.last_name
           });
           if (namesError) throw namesError;
@@ -279,7 +284,7 @@
   function refresh(container, user) {
     const form = container && container.querySelector('.pi-details');
     if (!form || container.contains(document.activeElement)) return;
-    ['first_name', 'last_name', 'full_name', 'age', 'email', 'phone', 'address'].forEach(key => {
+    ['first_name', 'middle_name', 'last_name', 'full_name', 'age', 'email', 'phone', 'address'].forEach(key => {
       const input = form.querySelector(`[name="${key}"]`);
       if (input) input.value = user[key] == null ? '' : user[key];
     });

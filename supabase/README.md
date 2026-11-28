@@ -33,6 +33,7 @@ Run each file in `migrations/` once in the Supabase dashboard (SQL Editor > New 
 22. `030_ad_image_seconds.sql` — optional: gives image ads their own `image_seconds` column. Without it the app keeps each image ad's seconds in `skip_seconds`, so the setting still works
 23. `032_add_first_last_name.sql` — first name, last name and mobile number, asked once when a member's first profile picture or video goes to an admin for approval
 24. `033_save_profile_names.sql` — saves first and last name from My Profile > Personal Information (and from Admin > My Profile), the same columns the approval step fills in
+25. `034_add_middle_name.sql` — adds the middle name to the identity asked for the first profile picture or video, and to the names saved from My Profile > Personal Information
 
 After running `008`, open `#/Admin` while signed in. If no admin exists yet, the panel offers
 "Make me the first admin" once; otherwise set the role in SQL:

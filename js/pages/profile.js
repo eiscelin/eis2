@@ -43,7 +43,7 @@ Pages.profileTab = function(main, user) {
     if (!sb || !user.id || mediaSaving) return;
     try {
       const { data } = await sb.from('users')
-        .select('avatar_url, cover_url, avatar_review_status, cover_review_status, full_name, first_name, last_name, phone')
+        .select('avatar_url, cover_url, avatar_review_status, cover_review_status, full_name, first_name, middle_name, last_name, phone')
         .eq('id', user.id)
         .single();
       if (!data || mediaSaving) return;
@@ -59,6 +59,7 @@ Pages.profileTab = function(main, user) {
         cover_review_status: data.cover_review_status || 'none',
         full_name: data.full_name || '',
         first_name: data.first_name || '',
+        middle_name: data.middle_name || '',
         last_name: data.last_name || '',
         phone: data.phone || ''
       });
@@ -66,6 +67,7 @@ Pages.profileTab = function(main, user) {
         Object.assign(Auth.currentUser, {
           full_name: user.full_name,
           first_name: user.first_name,
+          middle_name: user.middle_name,
           last_name: user.last_name,
           phone: user.phone
         });
@@ -552,11 +554,11 @@ Pages.profileTab = function(main, user) {
     if (user.first_name && user.last_name && user.phone) return true;
     if (!sb || !user.id) return false;
     const { data } = await sb.from('users')
-      .select('first_name, last_name, phone')
+      .select('first_name, middle_name, last_name, phone')
       .eq('id', user.id)
       .single();
     if (!data) return false;
-    Object.assign(user, { first_name: data.first_name, last_name: data.last_name, phone: data.phone });
+    Object.assign(user, { first_name: data.first_name, middle_name: data.middle_name, last_name: data.last_name, phone: data.phone });
     return !!(data.first_name && data.last_name && data.phone);
   }
 
@@ -570,6 +572,10 @@ Pages.profileTab = function(main, user) {
           <div class="form-group">
             <label for="idFirst">First name <span class="req">*</span></label>
             <input id="idFirst" type="text" autocomplete="given-name" value="${fbEscape(user.first_name || '')}">
+          </div>
+          <div class="form-group">
+            <label for="idMiddle">Middle name</label>
+            <input id="idMiddle" type="text" autocomplete="additional-name" value="${fbEscape(user.middle_name || '')}">
           </div>
           <div class="form-group">
             <label for="idLast">Last name <span class="req">*</span></label>
@@ -587,6 +593,7 @@ Pages.profileTab = function(main, user) {
         </div>`;
       document.body.appendChild(overlay);
       const first = overlay.querySelector('#idFirst');
+      const middle = overlay.querySelector('#idMiddle');
       const last = overlay.querySelector('#idLast');
       const mobile = overlay.querySelector('#idMobile');
       first.focus();
@@ -594,10 +601,11 @@ Pages.profileTab = function(main, user) {
       overlay.querySelector('#idCancel').addEventListener('click', () => close(null));
       overlay.querySelector('#idSave').addEventListener('click', () => {
         const first_name = first.value.trim();
+        const middle_name = middle.value.trim();
         const last_name = last.value.trim();
         if (!first_name || !last_name) return showToast('Type your first and last name', 'error', 5000);
         if (mobile.value.replace(/\D/g, '').length < 7) return showToast('Type your mobile number', 'error', 5000);
-        close({ first_name, last_name, mobile: mobile.value.trim() });
+        close({ first_name, middle_name, last_name, mobile: mobile.value.trim() });
       });
     });
   }
@@ -655,6 +663,7 @@ Pages.profileTab = function(main, user) {
       const rpcArgs = { p_user_id: user.id, p_kind: kind, p_url: url };
       if (identity) {
         rpcArgs.p_first_name = identity.first_name;
+        rpcArgs.p_middle_name = identity.middle_name;
         rpcArgs.p_last_name = identity.last_name;
         rpcArgs.p_mobile = identity.mobile;
       }
@@ -662,7 +671,7 @@ Pages.profileTab = function(main, user) {
       if (error) throw error;
 
       const { data: fresh } = await sb.from('users')
-        .select('avatar_url, cover_url, avatar_pending_url, cover_pending_url, avatar_review_status, cover_review_status, first_name, last_name, phone')
+        .select('avatar_url, cover_url, avatar_pending_url, cover_pending_url, avatar_review_status, cover_review_status, first_name, middle_name, last_name, phone')
         .eq('id', user.id)
         .single();
       if (fresh) {
@@ -691,7 +700,7 @@ Pages.profileTab = function(main, user) {
       restore();
       const message = String(e.message || e);
       showToast(/submit_profile_media|set_profile_media|does not exist/.test(message)
-        ? 'Run 008_add_admin_controls.sql and 032_add_first_last_name.sql in Supabase, then try again'
+        ? 'Run 008_add_admin_controls.sql, 032_add_first_last_name.sql and 034_add_middle_name.sql in Supabase, then try again'
         : 'Could not update your ' + label + ': ' + message, 'error', 6000);
     } finally {
       mediaSaving = false;
