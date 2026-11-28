@@ -418,7 +418,10 @@ function postMediaHtml(post) {
   // the member presses play, so a phone scrolling past a feed of clips never
   // buffers them all at once
   const poster = fbVideoPoster(post.media_url, 720);
-  return `<div class="fb-post-media"><video class="fb-post-media-el" src="${fbEscape(fbVideoUrl(post.media_url, 960))}"${poster ? ` poster="${fbEscape(poster)}"` : ''} controls playsinline preload="none" data-post-id="${fbEscape(post.id || '')}" data-post-user="${fbEscape(post.user_id || '')}"></video></div>`;
+  // Nothing to show up front: the phone reads the head of the clip and paints
+  // its first frame instead, so the card is not a black box before it is played
+  const src = fbVideoUrl(post.media_url, 960) + (poster ? '' : '#t=0.1');
+  return `<div class="fb-post-media"><video class="fb-post-media-el" src="${fbEscape(src)}"${poster ? ` poster="${fbEscape(poster)}"` : ''} controls playsinline preload="${poster ? 'none' : 'metadata'}" data-post-id="${fbEscape(post.id || '')}" data-post-user="${fbEscape(post.user_id || '')}"></video></div>`;
 }
 
 const POST_AUDIENCES = {
@@ -653,9 +656,15 @@ Posts.composer = function (root, opts) {
     uploadBar.style.width = '0%';
     uploadLabel.textContent = 'Uploading ' + noun + '…';
     submit.textContent = 'Uploading…';
+    // One line, only ever forward: a host that gives up halfway and hands the
+    // file to the next one would otherwise restart the count from zero and read
+    // as a second upload
+    let shown = 0;
     return {
       progress(fraction) {
         const pct = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+        if (pct < shown) return;
+        shown = pct;
         uploadBar.style.width = pct + '%';
         // The last chunk is still being processed by the host after it arrives
         if (pct >= 100) {

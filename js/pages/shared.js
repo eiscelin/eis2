@@ -123,6 +123,11 @@ function fbVideoUrl(url, width) {
 // nobody downloads a clip just to look at it
 function fbVideoPoster(url, width) {
   const clean = String(url || '').split('#')[0];
+  // A video kept in the owner's Drive is served through the app server, which
+  // has no frame to give: Drive's own thumbnail for the same file does, so the
+  // card still shows a picture instead of a black box until it is played
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(clean);
+  if (drive) return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (width || 720);
   const match = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(?:[^/]+\/)?([^/]+)$/.exec(clean);
   if (!match) return '';
   const name = match[2].replace(/\.[a-z0-9]+$/i, '') + '.jpg';
