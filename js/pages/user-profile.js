@@ -59,7 +59,7 @@ Pages.userProfile = async function (el, username) {
   // Only the public columns are read — never the password
   let person = null;
   if (sb) {
-    const publicColumns = 'id, username, full_name, first_name, last_name, role, created_at, avatar_url, cover_url, background_url, status, deleted_at';
+    const publicColumns = 'id, username, full_name, first_name, middle_name, last_name, role, created_at, avatar_url, cover_url, background_url, status, deleted_at';
     const overlayColumns = ', overlay_image_url, overlay_video_url, overlay_media, overlay_opacity, overlay_volume';
     let { data, error } = await sb.from('users')
       .select(publicColumns + overlayColumns)

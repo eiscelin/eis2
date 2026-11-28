@@ -69,11 +69,11 @@ Pages.feedTab = function (main, user) {
     if (!sb || !user.id) return;
     try {
       const { data } = await sb.from('users')
-        .select('avatar_url, full_name, first_name, last_name')
+        .select('avatar_url, full_name, first_name, middle_name, last_name')
         .eq('id', user.id)
         .single();
       if (!data) return;
-      const fields = ['avatar_url', 'full_name', 'first_name', 'last_name'];
+      const fields = ['avatar_url', 'full_name', 'first_name', 'middle_name', 'last_name'];
       if (!fields.some(key => (data[key] || '') !== (user[key] || ''))) return;
       fields.forEach(key => { user[key] = data[key] || ''; });
       avatarUrl = user.avatar_url;

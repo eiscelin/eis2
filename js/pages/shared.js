@@ -11,7 +11,7 @@ function fbEscape(value) {
 // collected for verification win, then the full name, then the handle
 function fbDisplayName(user) {
   if (!user) return 'Member';
-  const full = [user.first_name, user.last_name]
+  const full = [user.first_name, user.middle_name, user.last_name]
     .map(part => String(part || '').trim())
     .filter(Boolean)
     .join(' ');
