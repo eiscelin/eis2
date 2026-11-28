@@ -43,7 +43,7 @@ Pages.profileTab = function(main, user) {
     if (!sb || !user.id || mediaSaving) return;
     try {
       const { data } = await sb.from('users')
-        .select('avatar_url, cover_url, avatar_review_status, cover_review_status, full_name, first_name, last_name')
+        .select('avatar_url, cover_url, avatar_review_status, cover_review_status, full_name, first_name, last_name, phone')
         .eq('id', user.id)
         .single();
       if (!data || mediaSaving) return;
@@ -59,13 +59,15 @@ Pages.profileTab = function(main, user) {
         cover_review_status: data.cover_review_status || 'none',
         full_name: data.full_name || '',
         first_name: data.first_name || '',
-        last_name: data.last_name || ''
+        last_name: data.last_name || '',
+        phone: data.phone || ''
       });
       if (Auth.currentUser) {
         Object.assign(Auth.currentUser, {
           full_name: user.full_name,
           first_name: user.first_name,
-          last_name: user.last_name
+          last_name: user.last_name,
+          phone: user.phone
         });
         localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
       }
@@ -75,6 +77,10 @@ Pages.profileTab = function(main, user) {
       }
       paintName();
       paintMediaNote();
+      // The details form was drawn before this sync finished
+      if (window.PersonalInfo && PersonalInfo.refresh) {
+        PersonalInfo.refresh(main.querySelector('#pfPersonal'), user);
+      }
     } catch { /* keep what the profile already shows */ }
   }
 
@@ -672,6 +678,10 @@ Pages.profileTab = function(main, user) {
       paintCover();
       paintName();
       paintMediaNote();
+      // The identity sent with the first picture or video fills the details form
+      if (window.PersonalInfo && PersonalInfo.refresh) {
+        PersonalInfo.refresh(main.querySelector('#pfPersonal'), user);
+      }
 
       const review = fresh ? (kind === 'avatar' ? fresh.avatar_review_status : fresh.cover_review_status) : 'pending';
       showToast(review === 'approved'
