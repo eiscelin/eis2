@@ -1179,6 +1179,9 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   min-width: 0;
 }
 .fb-cover-card .fb-cover { border-radius: var(--fb-radius); }
+/* The member's own picture, name and counts head the feed, the way the profile
+   page shows them */
+.fb-feed-head { padding-bottom: 0.55rem; }
 .fb-composer-card { padding: 0.9rem 1rem 0.8rem; }
 .fb-composer-card .fb-composer { padding: 0; }
 .fb-composer-foot { display: flex; justify-content: flex-end; margin-top: 0.55rem; }

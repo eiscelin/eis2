@@ -12,6 +12,16 @@ Pages.feedTab = function (main, user) {
   const coverIsVideo = /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(String(coverUrl));
   const coverPoster = coverIsVideo ? fbVideoPoster(coverUrl, 1200) : '';
 
+  // The member's own picture or clip heads the feed under the cover, the same
+  // way the profile page shows it
+  let avatarUrl = user.avatar_url || '';
+  const avatarHtml = () => {
+    if (!avatarUrl) return fbBrandMark();
+    return /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(String(avatarUrl))
+      ? `<video class="fb-avatar-img" src="${fbEscape(fbVideoUrl(avatarUrl, 240))}" autoplay muted loop playsinline preload="metadata"></video>`
+      : `<img class="fb-avatar-img" src="${fbEscape(fbImageUrl(avatarUrl, 200))}" alt="${fbEscape(name)}" decoding="async">`;
+  };
+
   main.innerHTML = `
     <div class="fb-feed">
       <section class="fb-cover-card" aria-label="Cover">
@@ -21,6 +31,13 @@ Pages.feedTab = function (main, user) {
               ? `<video class="fb-cover-media" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${coverPoster ? ` poster="${fbEscape(coverPoster)}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
               : `<img class="fb-cover-media" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="" decoding="async">`
             : `<img class="fb-cover-media" src="${FB_DEFAULT_COVER}" alt="">`}
+        </div>
+        <div class="fb-profile-head fb-feed-head">
+          <div class="fb-avatar fb-profile-avatar" id="feedAvatar">${avatarHtml()}</div>
+          <div class="fb-profile-id">
+            <div class="fb-profile-name">${fbEscape(name)}</div>
+            <div class="fb-profile-meta">@${fbEscape(user.username)} · <span id="feedFollowerCount" class="fb-followers">…</span></div>
+          </div>
         </div>
       </section>
       <div id="feedAnnouncements" hidden></div>
@@ -35,6 +52,35 @@ Pages.feedTab = function (main, user) {
   `;
 
   if (window.Ads) window.Ads.mountCover(main.querySelector('#feedCover'), user.id);
+
+  // The same counts the profile page shows: friends as followers, and one view
+  // per finished play of a posted video
+  const countEl = main.querySelector('#feedFollowerCount');
+  Promise.all([
+    window.Friends ? Friends.countFollowers(user.id).catch(() => 0) : Promise.resolve(0),
+    window.PostViews ? PostViews.count(user.id).catch(() => 0) : Promise.resolve(0)
+  ]).then(([followers, views]) => {
+    if (countEl && countEl.isConnected) countEl.textContent = fbFollowerLabel(followers, views);
+  });
+
+  // An admin approval lands in the database, not in the session saved on this
+  // device, so the picture or clip is read again for the feed header
+  (async () => {
+    if (!sb || !user.id) return;
+    try {
+      const { data } = await sb.from('users').select('avatar_url').eq('id', user.id).single();
+      const next = (data && data.avatar_url) || '';
+      if (!next || next === avatarUrl) return;
+      avatarUrl = next;
+      user.avatar_url = next;
+      if (Auth.currentUser) {
+        Auth.currentUser.avatar_url = next;
+        localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
+      }
+      const avatarEl = main.querySelector('#feedAvatar');
+      if (avatarEl) avatarEl.innerHTML = avatarHtml();
+    } catch { /* keep the picture the feed already shows */ }
+  })();
 
   const list = main.querySelector('#feedList');
   const announcementsList = main.querySelector('#feedAnnouncements');
