@@ -250,14 +250,22 @@ document.addEventListener('play', event => {
   if (video && video.tagName === 'VIDEO') bigClips.delete(video);
 }, true));
 
-function playVideoReaction(holder) {
+function playVideoReaction(holder, tapped) {
   const video = holder.querySelector('video');
   if (!video) return;
   clearTimeout(holder.rxStop);
-  // The posted video already holds the decoder, or another reaction clip is
-  // mid-motion: this one keeps growing on its still frame and plays its clip
-  // on a later turn, so the member's video never stutters
-  if (bigClipPlaying() || anotherClipBusy(holder)) return;
+  if (tapped) {
+    // The member asked for this clip by tapping it, so it takes the decoder
+    // from the other reaction clips instead of waiting for a turn
+    document.querySelectorAll('.fb-post-summary .fb-rx-video').forEach(other => {
+      if (other !== holder) stopReactionClip(other);
+    });
+  } else if (bigClipPlaying() || anotherClipBusy(holder)) {
+    // The posted video already holds the decoder, or another reaction clip is
+    // mid-motion: this one keeps growing on its still frame and plays its clip
+    // on a later turn, so the member's video never stutters
+    return;
+  }
   const card = holder.closest('[data-post]');
   // Silent unless the member switched this post's sound on
   const soundOn = card ? rxSoundOn(card.dataset.post) : false;
@@ -328,9 +336,17 @@ function runReactionTurn(card) {
   }
   // The post's grow switch is off: its reactions stay still
   if (card.querySelector('.fb-face-anim-off')) return RX_TURN_MS;
-  // A video post spins its bigger reaction slot to the next upload instead
+  // A video post spins its bigger reaction slot to the next upload instead.
+  // The slot plays an uploaded clip while it holds it, so a phone sees the
+  // reaction move here too, not only its first frame
   const rotor = card.querySelector('.fb-rx-rotor');
-  if (rotor) return spinRotor(rotor);
+  if (rotor) {
+    const hold = spinRotor(rotor);
+    const clip = rotor.querySelector('.fb-rx-rotor-item.active .fb-rx-video');
+    if (!clip) return hold;
+    playVideoReaction(clip);
+    return Math.max(hold, REACTION_VIDEO_MAX * 1000);
+  }
   const faces = card.querySelectorAll('.fb-post-summary .fb-rx-face');
   if (!faces.length) return 0;
   const turn = (rxTurnAt.get(card) || 0) % faces.length;
@@ -1772,6 +1788,14 @@ Posts.mount = function (listEl, opts) {
   });
 
   listEl.addEventListener('click', async e => {
+    // A tapped reaction clip plays at once. A tap is the one start every phone
+    // allows — a low-end Android, and an iPhone in low-power mode, refuse to
+    // start a video on their own
+    const tappedClip = e.target.closest('.fb-post-summary .fb-rx-video');
+    if (tappedClip && !e.target.closest('button, a')) {
+      playVideoReaction(tappedClip, true);
+      return;
+    }
     // Visitors who are not signed in can read posts and their reactions, not add to them.
     // The grow/sound switches are local display settings, so they keep working.
     const guarded = e.target.closest('[data-act], .fb-reaction-option');

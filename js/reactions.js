@@ -77,7 +77,11 @@ Posts.reactionIcon = function (type) {
     // seeks to the first frame, so a phone paints the face instead of a black
     // circle before the video is played. Only that first frame is fetched up
     // front: the rest of the clip loads when its turn comes.
-    return `<span class="fb-rx fb-rx-face fb-rx-video"><video class="fb-rx-img fb-rx-vid" src="${fbEscape(reactionClip(video))}#t=0.1" muted playsinline webkit-playsinline preload="metadata"></video></span>`;
+    // The poster is that first frame as a picture: some phones paint nothing at
+    // all for a video that has not played yet, and the slot read as a black dot
+    const clip = reactionClip(video);
+    const poster = typeof fbVideoPoster === 'function' ? fbVideoPoster(video, 240) : '';
+    return `<span class="fb-rx fb-rx-face fb-rx-video"><video class="fb-rx-img fb-rx-vid" src="${fbEscape(clip)}#t=0.1"${poster ? ` poster="${fbEscape(poster)}"` : ''} muted playsinline webkit-playsinline preload="metadata"></video></span>`;
   }
   if (face) {
     return `<span class="fb-rx fb-rx-face"><img class="fb-rx-img" src="${fbEscape(fbImageUrl(face, 200))}" alt="" loading="lazy" decoding="async"></span>`;
