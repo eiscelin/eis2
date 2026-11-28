@@ -1179,8 +1179,6 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   min-width: 0;
 }
 .fb-cover-card .fb-cover { border-radius: var(--fb-radius); }
-/* Pinned, the ad matches the feed column it covers; the profile keeps its own width */
-.fb-cover-card .fb-cover.fb-cover--pinned { width: min(100%, 680px); }
 .fb-composer-card { padding: 0.9rem 1rem 0.8rem; }
 .fb-composer-card .fb-composer { padding: 0; }
 .fb-composer-foot { display: flex; justify-content: flex-end; margin-top: 0.55rem; }
@@ -3243,11 +3241,12 @@ label {
 /* A cover ad takes the profile cover, shaped like the ad so nothing is cropped */
 .fb-cover.fb-cover--ad { height: auto; }
 /* While it plays the ad leaves the page flow and pins under the top bar, so it
-   keeps playing and stays in view when the profile is scrolled */
+   keeps playing and stays in view when the profile is scrolled. Its left, width
+   and height come from the cover's own column in js/ads.js, so the ad and its
+   labels stay lined up with the cover instead of drifting to the window's middle */
 .fb-cover-ad-spacer { width: 100%; }
 .fb-cover.fb-cover--pinned {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  width: min(100%, 1120px); max-height: 42vh;
+  position: fixed; max-height: 42vh;
   z-index: 115;
   border-radius: 0 0 var(--fb-radius) var(--fb-radius);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
