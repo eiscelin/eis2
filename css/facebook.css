@@ -2748,10 +2748,11 @@ a.fb-post-name:hover { text-decoration: underline; }
 /* A video post shows its uploaded reactions in one slot bigger than an emoji
    that spins to the next one every turn (js/posts.js hands over the active
    item), instead of growing them one by one: the posted clip keeps the phone's
-   decoder and every face still gets seen. */
+   decoder and every face still gets seen. The slot is as big as a profile
+   picture, so a reaction photo or clip reads at a glance. */
 .fb-post-summary .fb-reaction-group.fb-rx-rotor {
   position: relative; flex-shrink: 0;
-  width: 56px; height: 56px;
+  width: 88px; height: 88px;
   perspective: 240px;
 }
 .fb-post-summary .fb-reaction-group > .fb-rx-rotor-item {
@@ -2765,7 +2766,7 @@ a.fb-post-name:hover { text-decoration: underline; }
 .fb-post-summary .fb-reaction-group > .fb-rx-rotor-item.active { opacity: 1; transform: rotateY(0) scale(1); }
 .fb-rx-rotor-item .fb-rx { width: 100%; height: 100%; }
 @media (max-width: 640px) {
-  .fb-post-summary .fb-reaction-group.fb-rx-rotor { width: 44px; height: 44px; }
+  .fb-post-summary .fb-reaction-group.fb-rx-rotor { width: 80px; height: 80px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fb-post-summary .fb-reaction-group > .fb-rx-rotor-item { transition: none; }

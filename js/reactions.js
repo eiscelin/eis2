@@ -53,14 +53,15 @@ Posts.videoUrl = function (type) {
   return match ? match[1] : '';
 };
 
-// A reaction clip is drawn as a face a few dozen pixels wide, so Cloudinary
-// sends a small copy of the member's upload instead of the whole clip — an
-// eight megabyte video for a face is what made the feed and profiles crawl
+// A reaction clip is drawn in a small round slot, so Cloudinary sends a small
+// copy of the member's upload instead of the whole clip — an eight megabyte
+// video for a face is what made the feed and profiles crawl. It is asked at the
+// slot's size on a phone's screen, so a reaction video stays sharp.
 function reactionClip(url) {
   const src = String(url || '');
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(w_\d|q_auto|c_fill)/.test(src)) return src;
-  return src.replace('/video/upload/', '/video/upload/w_160,h_160,c_fill,q_auto/');
+  return src.replace('/video/upload/', '/video/upload/w_240,h_240,c_fill,q_auto/');
 }
 
 // Uploaded reactions on a post take turns growing and wiggling: js/posts.js
@@ -79,7 +80,7 @@ Posts.reactionIcon = function (type) {
     return `<span class="fb-rx fb-rx-face fb-rx-video"><video class="fb-rx-img fb-rx-vid" src="${fbEscape(reactionClip(video))}#t=0.1" muted playsinline webkit-playsinline preload="metadata"></video></span>`;
   }
   if (face) {
-    return `<span class="fb-rx fb-rx-face"><img class="fb-rx-img" src="${fbEscape(fbImageUrl(face, 96))}" alt="" loading="lazy" decoding="async"></span>`;
+    return `<span class="fb-rx fb-rx-face"><img class="fb-rx-img" src="${fbEscape(fbImageUrl(face, 200))}" alt="" loading="lazy" decoding="async"></span>`;
   }
   const art = FB_RX_ART[type] || FB_RX_ART.like;
   return `<span class="fb-rx fb-rx-${type}"><svg class="fb-rx-svg" viewBox="0 0 40 40" aria-hidden="true" focusable="false">${art}</svg></span>`;
