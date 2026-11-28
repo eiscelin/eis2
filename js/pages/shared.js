@@ -84,6 +84,8 @@ function fbBrandMark() {
 // Section icons: drawn glyphs that take the surrounding color, so a tab reads
 // white when idle and vivid blue when open (emoji fallback for anything else)
 const FB_NAV_GLYPHS = {
+  home: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M11.3 3.3a1.1 1.1 0 0 1 1.4 0l8 6.6a1 1 0 0 1-.6 1.8h-1.2v7.2a1.1 1.1 0 0 1-1.1 1.1h-3.6v-5a1.2 1.2 0 0 0-1.2-1.2h-2a1.2 1.2 0 0 0-1.2 1.2v5H6.2a1.1 1.1 0 0 1-1.1-1.1v-7.2H3.9a1 1 0 0 1-.6-1.8Z"/></svg>',
+  ads: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 12.6h3.6V20H4Zm6.2-8.6h3.6v16h-3.6Zm6.2 5h3.6V20h-3.6Z"/></svg>',
   friends: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 11a3.2 3.2 0 1 0-3.2-3.2A3.2 3.2 0 0 0 16 11Zm-8 0a3.2 3.2 0 1 0-3.2-3.2A3.2 3.2 0 0 0 8 11Zm0 1.8c-3.1 0-5.6 1.6-5.6 3.6v1.1h7.1v-1.1c0-1 .5-1.9 1.4-2.7a11 11 0 0 0-2.9-.9Zm8 0c-.6 0-1.2.06-1.7.18a4.2 4.2 0 0 1 1.5 3.3v1.1h6.2v-1.1c0-1.9-2.5-3.5-6-3.5Z"/></svg>',
   profile: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4.2 0-7.6 2.1-7.6 4.7v1.3h15.2v-1.3c0-2.6-3.4-4.7-7.6-4.7Z"/></svg>'
 };
