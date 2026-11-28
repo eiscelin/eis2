@@ -1697,9 +1697,11 @@ a.fb-person-img:hover { filter: brightness(1.1); }
     /* The counts answer their own taps instead of an ad button behind them */
     pointer-events: auto;
   }
-  /* The overlay clip's sound chip floats over the right end of this strip, so
-     the counts stop before it instead of running under the slider */
-  .fb-profile-head:has(.fb-overlay-sound) .fb-profile-meta { padding-right: 7.4rem; }
+  /* On a phone the clip's sound chip lifts to the name's line, so the counts
+     keep one clear line of their own under the handle; a long name wraps
+     before it rather than sliding underneath */
+  .fb-profile-head .fb-overlay-sound { bottom: calc(100% + 2.9rem); }
+  .fb-profile-head:has(.fb-overlay-sound) .fb-profile-name { padding-right: 7.4rem; }
   .fb-profile-head > .fb-profile-actions {
     flex: 1 1 100%;
     width: 100%;
