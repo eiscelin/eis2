@@ -1688,12 +1688,10 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   .fb-profile-id { position: relative; z-index: 2; }
   .fb-profile-meta {
     font-size: 0.79rem;
-    display: block;
-    padding: 0.12rem 0.5rem;
-    margin: 0.25rem 0 0 -0.5rem;
-    border-radius: 8px;
-    background: rgba(0, 0, 0, 0.55);
     color: #e4e6eb;
+    /* Readable over any cover, ad picture or page background */
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+    /* The counts answer their own taps instead of an ad button behind them */
     pointer-events: auto;
   }
   .fb-profile-head > .fb-profile-actions {

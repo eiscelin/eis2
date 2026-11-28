@@ -97,21 +97,26 @@ Pages.userProfile = async function (el, username) {
     return;
   }
 
-  // The friend state, the follower count and the age are three independent
-  // reads: they go out together so the page paints after one round trip
+  // The friend state, the counts and the age are independent reads: they go out
+  // together so the page paints after one round trip
   let friendState = 'none';
   let followerCount = 0;
+  let viewCount = 0;
   const friendReady = viewer && window.Friends
     ? Friends.load(viewer).catch(() => { /* friend requests are optional */ })
     : Promise.resolve();
   const followersReady = window.Friends
     ? Friends.countFollowers(person.id).catch(() => 0)
     : Promise.resolve(0);
-  const [ageResult, , followers] = await Promise.all([
-    ageReady || Promise.resolve(null), friendReady, followersReady
+  const viewsReady = window.PostViews
+    ? PostViews.count(person.id).catch(() => 0)
+    : Promise.resolve(0);
+  const [ageResult, , followers, views] = await Promise.all([
+    ageReady || Promise.resolve(null), friendReady, followersReady, viewsReady
   ]);
   if (viewer && window.Friends) friendState = Friends.statusWith(person.id);
   followerCount = Number(followers) || 0;
+  viewCount = Number(views) || 0;
 
   let age = null;
   if (ageResult && ageResult.data && ageResult.data[0]) age = ageResult.data[0].age;
@@ -151,7 +156,7 @@ Pages.userProfile = async function (el, username) {
           : fbBrandMark()}${avatar && window.AdminModerate ? AdminModerate.mediaButton('avatar', person.id) : ''}</div>
         <div class="fb-profile-id">
           <h1 class="fb-profile-name">${fbEscape(name)}</h1>
-          <div class="fb-profile-meta">@${fbEscape(person.username)} · <span id="upFollowerCount" class="fb-followers">${fbEscape(fbFollowerLabel(followerCount))}</span></div>
+          <div class="fb-profile-meta">@${fbEscape(person.username)} · <span id="upFollowerCount" class="fb-followers">${fbEscape(fbFollowerLabel(followerCount, viewCount))}</span></div>
         </div>
         <div class="fb-profile-actions">
           ${viewer && window.Friends

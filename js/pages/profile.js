@@ -650,17 +650,18 @@ Pages.profileTab = function(main, user) {
   // a cover saved with framing shows that framing straight away
   if (framedRect(coverUrl)) paintCover();
 
-  // The follower count beside the name: friends count as followers, and below
-  // 10,000 followers only the range is shown; from 10,000 up the exact number
-  // is shown with thousands separators
+  // The counts beside the name: friends count as followers, and a posted video
+  // counts a view each time a member watches it to the end. Both start from
+  // their floor (10,000 followers / 20,000 views) and show the exact number
+  // once they pass it
   async function paintFollowerCount() {
     const labelEl = main.querySelector('#pfFollowerCount');
     if (!labelEl) return;
-    let count = 0;
-    if (window.Friends) {
-      try { count = await Friends.countFollowers(user.id); } catch { /* count stays 0 */ }
-    }
-    if (labelEl.isConnected) labelEl.textContent = fbFollowerLabel(count);
+    const [count, views] = await Promise.all([
+      window.Friends ? Friends.countFollowers(user.id).catch(() => 0) : Promise.resolve(0),
+      window.PostViews ? PostViews.count(user.id).catch(() => 0) : Promise.resolve(0)
+    ]);
+    if (labelEl.isConnected) labelEl.textContent = fbFollowerLabel(count, views);
   }
 
   // People / friends (team directory)
