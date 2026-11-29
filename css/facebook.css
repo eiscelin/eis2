@@ -775,6 +775,13 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
 .cover-editor-hint { margin-top: 0.45rem; color: var(--fb-muted); font-size: 0.8rem; }
 .cover-editor-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 0.95rem; }
 
+/* First picture or video: the admin's first approval is checked against the
+   member's first name, last name and mobile number */
+.fb-identity { width: min(420px, 100%); }
+.fb-identity .form-group { margin-bottom: 0.7rem; }
+.fb-identity .form-group label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.35rem; }
+.fb-identity .form-group input { width: 100%; padding: 0.55rem 0.7rem; font-size: 0.9rem; border-radius: 8px; }
+
 .fb-avatar-edit {
   position: absolute; right: 4px; bottom: 4px;
   width: 34px; height: 34px;
@@ -816,7 +823,9 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
   font-size: 3.4rem;
 }
 .fb-profile-id { padding-bottom: 0.6rem; min-width: 0; }
-.fb-profile-name { font-size: 2rem; font-weight: 800; line-height: 1.15; color: var(--fb-text); }
+.fb-profile-name { font-size: 2rem; font-weight: 800; line-height: 1.15; color: #b5651d; }
+/* The landing page shows the brand title with the same class, not a member name */
+.landing-profile .fb-profile-name { color: var(--fb-text); }
 .fb-profile-meta { color: var(--fb-muted); font-size: 0.92rem; margin-top: 0.2rem; }
 /* The follower count beside the name stands out in vivid white */
 .fb-profile-meta .fb-followers { color: #fff; font-weight: 700; font-size: 1.1rem; }
@@ -1182,8 +1191,9 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   min-width: 0;
 }
 .fb-cover-card .fb-cover { border-radius: var(--fb-radius); }
-/* Pinned, the ad matches the feed column it covers; the profile keeps its own width */
-.fb-cover-card .fb-cover.fb-cover--pinned { width: min(100%, 680px); }
+/* The member's own picture, name and counts head the feed, the way the profile
+   page shows them */
+.fb-feed-head { padding-bottom: 0.55rem; }
 .fb-composer-card { padding: 0.9rem 1rem 0.8rem; }
 .fb-composer-card .fb-composer { padding: 0; }
 .fb-composer-foot { display: flex; justify-content: flex-end; margin-top: 0.55rem; }
@@ -1594,6 +1604,18 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   .fb-topbar .fb-logo { width: 38px; height: 38px; font-size: 1rem; }
   .fb-topbar .fb-icon-btn { width: 38px; height: 38px; font-size: 1rem; background: transparent; }
   .fb-topbar .fb-icon-btn:hover { background: var(--fb-elevated); }
+  /* The menu button is the main way around on a phone, so it gets a solid
+     accent face instead of blending into the dark bar */
+  .fb-topbar .fb-burger {
+    width: 48px; height: 48px;
+    background: #f97316;
+    color: #fff;
+    box-shadow: 0 3px 14px rgba(249, 115, 22, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+  }
+  .fb-topbar .fb-burger:hover,
+  .fb-topbar .fb-burger:active { background: #ea580c; }
+  .fb-topbar .fb-burger svg { width: 28px; height: 28px; }
+  .fb-topbar .fb-burger svg path { stroke-width: 3.2; }
   .fb-topbar > .fb-topbar-right { margin-left: auto; }
   .fb-brand-name { font-size: 1rem; }
   .fb-main { padding: 0.35rem 0.35rem 98px; }
@@ -1614,22 +1636,22 @@ a.fb-person-img:hover { filter: brightness(1.1); }
     display: flex; flex-direction: column; align-items: center; gap: 0.2rem;
     padding: 0.3rem 0.15rem;
     background: none; border-radius: 12px;
-    color: var(--fb-text);
+    color: #facc15;
     font-size: 0.73rem; font-weight: 700;
     letter-spacing: 0.01em;
     text-decoration: none;
   }
   .fb-bottom-item .ico {
     font-size: 1.72rem; line-height: 1.05;
-    color: #a78bfa;
+    color: #facc15;
     filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
   }
-  .fb-bottom-item.active .ico { color: var(--fb-blue-hover); }
+  .fb-bottom-item.active .ico { color: #fde047; }
   .fb-bottom-item span:last-child {
     max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     opacity: 0.86;
   }
-  .fb-bottom-item.active { color: var(--fb-blue-hover); }
+  .fb-bottom-item.active { color: #fde047; }
   .fb-bottom-item.active span:last-child { opacity: 1; }
   .fb-bottom-item.active .ico { transform: scale(1.12); }
   /* The open section sits in its own pane: a soft wash, never a bright slab */
@@ -1687,7 +1709,23 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   .fb-cover-expand { right: 0.6rem; bottom: 0.7rem; width: 36px; height: 36px; font-size: 1rem; }
   .fb-profile-id { padding-bottom: 0.3rem; }
   .fb-profile-name { font-size: 1.32rem; line-height: 1.2; }
-  .fb-profile-meta { font-size: 0.79rem; }
+  /* The name and the counts keep their own layer on a phone: the action buttons
+     below and anything painted over the cover (a cover ad's caption or contact
+     buttons) can never sit on top of them */
+  .fb-profile-id { position: relative; z-index: 2; }
+  .fb-profile-meta {
+    font-size: 0.79rem;
+    color: #e4e6eb;
+    /* Readable over any cover, ad picture or page background */
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+    /* The counts answer their own taps instead of an ad button behind them */
+    pointer-events: auto;
+  }
+  /* On a phone the clip's sound chip lifts to the name's line, so the counts
+     keep one clear line of their own under the handle; a long name wraps
+     before it rather than sliding underneath */
+  .fb-profile-head .fb-overlay-sound { bottom: calc(100% + 2.9rem); }
+  .fb-profile-head:has(.fb-overlay-sound) .fb-profile-name { padding-right: 7.4rem; }
   .fb-profile-head > .fb-profile-actions {
     flex: 1 1 100%;
     width: 100%;
@@ -2080,6 +2118,8 @@ a.admin-tool { text-decoration: none; display: inline-flex; align-items: center;
 .admin-approvals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem; padding: 0.9rem; }
 .admin-approval { border-radius: 12px; border: 1px solid var(--fb-line); background: rgba(0, 0, 0, 0.18); overflow: hidden; }
 .admin-approval-head { display: flex; align-items: center; gap: 0.55rem; padding: 0.7rem 0.75rem; }
+/* The name and mobile number a member gave with their first picture or video */
+.admin-approval-who { margin-top: 0.2rem; font-size: 0.8rem; font-weight: 700; color: var(--fb-text); }
 .admin-approval-media {
   position: relative; height: 210px;
   background: #000;
@@ -2736,6 +2776,9 @@ a.fb-post-name:hover { text-decoration: underline; }
   .fb-reaction-option, .fb-reaction-option .fb-rx { width: 44px; height: 44px; }
   .fb-reaction-option:hover .fb-rx { transform: translateY(-10px) scale(1.3); }
   .fb-reaction-add { width: 44px; height: 44px; font-size: 1.2rem; }
+  /* A thumb needs a real target to open the reaction shelf: the caret was a
+     few pixels wide, so a phone could not reliably bring the shelf up */
+  .fb-react-more { font-size: 0.8rem; padding: 0.4rem 0.5rem; }
   .fb-post-act .fb-rx { width: 36px; height: 36px; }
   .fb-post-summary .fb-rx { width: 30px; height: 30px; }
   /* On a phone the growing reaction expands to the right of its slot instead of
@@ -2753,10 +2796,11 @@ a.fb-post-name:hover { text-decoration: underline; }
 /* A video post shows its uploaded reactions in one slot bigger than an emoji
    that spins to the next one every turn (js/posts.js hands over the active
    item), instead of growing them one by one: the posted clip keeps the phone's
-   decoder and every face still gets seen. */
+   decoder and every face still gets seen. The slot is as big as a profile
+   picture, so a reaction photo or clip reads at a glance. */
 .fb-post-summary .fb-reaction-group.fb-rx-rotor {
   position: relative; flex-shrink: 0;
-  width: 56px; height: 56px;
+  width: 88px; height: 88px;
   perspective: 240px;
 }
 .fb-post-summary .fb-reaction-group > .fb-rx-rotor-item {
@@ -2770,7 +2814,7 @@ a.fb-post-name:hover { text-decoration: underline; }
 .fb-post-summary .fb-reaction-group > .fb-rx-rotor-item.active { opacity: 1; transform: rotateY(0) scale(1); }
 .fb-rx-rotor-item .fb-rx { width: 100%; height: 100%; }
 @media (max-width: 640px) {
-  .fb-post-summary .fb-reaction-group.fb-rx-rotor { width: 44px; height: 44px; }
+  .fb-post-summary .fb-reaction-group.fb-rx-rotor { width: 80px; height: 80px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fb-post-summary .fb-reaction-group > .fb-rx-rotor-item { transition: none; }
@@ -3246,11 +3290,12 @@ label {
 /* A cover ad takes the profile cover, shaped like the ad so nothing is cropped */
 .fb-cover.fb-cover--ad { height: auto; }
 /* While it plays the ad leaves the page flow and pins under the top bar, so it
-   keeps playing and stays in view when the profile is scrolled */
+   keeps playing and stays in view when the profile is scrolled. Its left, width
+   and height come from the cover's own column in js/ads.js, so the ad and its
+   labels stay lined up with the cover instead of drifting to the window's middle */
 .fb-cover-ad-spacer { width: 100%; }
 .fb-cover.fb-cover--pinned {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  width: min(100%, 1120px); max-height: 42vh;
+  position: fixed; max-height: 42vh;
   z-index: 115;
   border-radius: 0 0 var(--fb-radius) var(--fb-radius);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
@@ -3362,13 +3407,69 @@ html.fb-ad-hold, html.fb-ad-hold body { overflow: hidden; }
   color: var(--fb-text); font: inherit;
 }
 
+/* ===================== Post options (edit / delete) ===================== */
+/* The author of a post and an admin get this menu in the card head */
+.fb-post-menu { position: relative; display: inline-flex; z-index: 12; }
+.fb-post-more {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: none; background: transparent; color: var(--fb-muted);
+  font-size: 1.15rem; line-height: 1; cursor: pointer;
+}
+.fb-post-more:hover, .fb-post-more[aria-expanded="true"] { background: var(--fb-hover); color: var(--fb-text); }
+.fb-post-menu-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20;
+  width: 190px; padding: 0.35rem;
+  background: var(--fb-card); border: 1px solid var(--fb-line);
+  border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.fb-post-menu-list[hidden] { display: none; }
+.fb-post-menu-list button {
+  display: flex; align-items: center; gap: 0.45rem; width: 100%;
+  padding: 0.45rem 0.55rem; border: none; border-radius: 8px;
+  background: none; color: var(--fb-text);
+  font: inherit; font-size: 0.88rem; font-weight: 600;
+  text-align: left; cursor: pointer;
+}
+.fb-post-menu-list button:hover { background: var(--fb-hover); }
+.fb-post-menu-list button[data-act="delete-post"] { color: #ff7a8f; }
+
+/* The edit dialog: the post's words, its photo or video, and Save */
+.fb-edit-modal .fb-share-main { padding: 0.85rem 1rem 0.25rem; }
+.fb-edit-user { display: flex; align-items: center; gap: 0.55rem; }
+.fb-edit-name { font-weight: 600; font-size: 0.95rem; color: var(--fb-text); }
+.fb-edit-text {
+  display: block; width: 100%; min-height: 84px; margin-top: 0.6rem;
+  padding: 0.55rem 0.65rem; resize: none;
+  background: var(--fb-elevated); border: 1px solid var(--fb-line);
+  border-radius: 10px; outline: none;
+  color: var(--fb-text); font: inherit; font-size: 0.95rem;
+}
+.fb-edit-text:focus { border-color: var(--fb-blue); }
+.fb-edit-media {
+  margin-top: 0.6rem; border-radius: 10px;
+  overflow: hidden; background: var(--fb-line-soft);
+}
+.fb-edit-media[hidden] { display: none; }
+.fb-edit-media img, .fb-edit-media video {
+  display: block; width: 100%; max-height: 300px;
+  object-fit: contain; background: transparent;
+}
+.fb-edit-tools { display: flex; flex-wrap: wrap; gap: 0.45rem; margin: 0.7rem 0 0.2rem; }
+.fb-edit-tools .fb-btn { padding: 0.4rem 0.8rem; font-size: 0.84rem; }
+.fb-edit-tools .fb-btn[hidden] { display: none; }
+.fb-edit-remove { color: #ff7a8f; }
+.fb-edit-modal .fb-share-foot { gap: 0.5rem; padding-top: 0.85rem; }
+.fb-edit-modal .fb-share-foot .fb-btn { padding: 0.55rem 1rem; }
+
 /* ===================== Lite device (weak phone) =====================
    js/device-profile.js puts .fb-lite on <html> when the device reports few
    cores or little memory, or the connection is slow / data saving. Every
    feature stays; only the paint-heavy parts go. A live backdrop blur is the
    one effect a cheap Android GPU cannot keep up with while the feed scrolls or
    a video plays, so the panes keep their fill, edges and glints and lose the
-   blur behind them. */
+   blur behind them — including the few spots that ask for a blur of their own
+   instead of the shared token. */
 html.fb-lite {
   --fb-glass-blur: none;
   --fb-blur-chip: none;
@@ -3380,3 +3481,6 @@ html.fb-lite .fb-overlay-sound {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
+
+
+

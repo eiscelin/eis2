@@ -324,12 +324,7 @@ window.GroupChat = (function () {
     if (kind === 'image' && typeof shrinkImage === 'function') {
       payload = await shrinkImage(file, 1600).catch(() => file);
     }
-    let url = '';
-    if (kind === 'file' && typeof cloudinaryUploadFile === 'function') {
-      url = await cloudinaryUploadFile(payload, onProgress);
-    } else {
-      url = await cloudinaryUpload(payload, onProgress);
-    }
+    const url = await uploadMedia(payload, onProgress);
     if (!url) throw new Error('File hosting is not connected');
     const { error } = await sb.from('chat_group_messages').insert([{
       group_id: groupId,

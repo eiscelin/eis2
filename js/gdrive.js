@@ -1,6 +1,6 @@
 // Google Drive storage. The app server holds the connected account, so the
 // browser only hands the file to the server. Returns '' when Google Drive is
-// not connected, so callers fall back to the other storage providers.
+// not connected, so the caller can say so.
 async function gdriveUpload(blob, onProgress) {
   const res = await uploadRequest({
     url: '/api/drive/upload',

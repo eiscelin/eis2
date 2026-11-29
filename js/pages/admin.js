@@ -501,12 +501,18 @@ var Pages = window.Pages || {};
 
   function approvalCard(user, kind) {
     const url = kind === 'avatar' ? user.avatar_pending_url : user.cover_pending_url;
+    // The first submission carries the name and mobile number the admin checks
+    const who = [user.first_name, user.middle_name, user.last_name].filter(Boolean).join(' ');
+    const contact = String(user.phone || '').trim();
     return `<article class="admin-approval">
       <div class="admin-approval-head">
         ${avatarHtml(user, 'admin-avatar-sm')}
         <div>
           <div class="admin-name">${fbEscape(nameOf(user))}</div>
           <div class="admin-handle">@${fbEscape(user.username || '')} · ${MEDIA_LABEL[kind]}</div>
+          ${who || contact
+            ? `<div class="admin-approval-who">${fbEscape(who)}${who && contact ? ' · ' : ''}${fbEscape(contact)}</div>`
+            : ''}
         </div>
       </div>
       <div class="admin-approval-media">
@@ -823,7 +829,7 @@ var Pages = window.Pages || {};
       btn.textContent = 'Uploading…';
       try {
         const payload = isVideo ? pickedAdFile : await shrinkImage(pickedAdFile, 1600).catch(() => pickedAdFile);
-        const url = await cloudinaryUpload(payload);
+        const url = await uploadMedia(payload);
         if (!url) throw new Error('image hosting is not connected');
         const title = body.querySelector('#adminAdTitle').value.trim();
         const playsEl = body.querySelector('#adminAdPlays');
@@ -1282,7 +1288,7 @@ var Pages = window.Pages || {};
         <div class="admin-setting">
           <div>
             <div class="admin-setting-name">Google Drive</div>
-            <div class="admin-setting-desc">New photos and videos are saved in your own Google account, so they use your Google One storage. Cloudinary is the fallback when Drive is not connected.</div>
+            <div class="admin-setting-desc">Every photo, video and file is saved in your own Google account, so it uses your Google One storage. This is the app's only storage — connect it to upload anything.</div>
           </div>
         </div>
         <div id="driveBody"></div>

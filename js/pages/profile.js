@@ -9,12 +9,19 @@ function fbRoleLabel(role) {
 }
 
 Pages.profileTab = function(main, user) {
-  const name = user.full_name || user.username || 'Member';
+  const name = fbDisplayName(user);
 
   const brand = fbBrand();
   let avatarUrl = user.avatar_url || '';
   let coverUrl = user.cover_url || '';
+  let mediaSaving = false;
   const isVideo = url => /\.(mp4|webm|mov|m4v|ogv)(\?|#|$)/i.test(String(url));
+
+  // The heading under the picture or video: first and last name when known
+  function paintName() {
+    const heading = main.querySelector('.fb-profile-name');
+    if (heading) heading.textContent = fbDisplayName(user);
+  }
 
   // Tells the owner that a picture or video is waiting for an admin
   function paintMediaNote() {
@@ -27,6 +34,56 @@ Pages.profileTab = function(main, user) {
     else if (user.cover_review_status === 'rejected') lines.push('⚠️ Cover was declined — choose another');
     note.innerHTML = lines.map(line => `<span>${fbEscape(line)}</span>`).join('');
     note.hidden = !lines.length;
+  }
+
+  // An approval is stored in the database, not in the session saved on this
+  // device. Read the media again when the profile opens, so an approved picture
+  // or video replaces the old one on a phone that has stayed logged in.
+  async function syncProfileMedia() {
+    if (!sb || !user.id || mediaSaving) return;
+    try {
+      const { data } = await sb.from('users')
+        .select('avatar_url, cover_url, avatar_review_status, cover_review_status, full_name, first_name, middle_name, last_name, phone')
+        .eq('id', user.id)
+        .single();
+      if (!data || mediaSaving) return;
+      const nextAvatar = data.avatar_url || '';
+      const nextCover = data.cover_url || '';
+      const changed = nextAvatar !== avatarUrl || nextCover !== coverUrl;
+      avatarUrl = nextAvatar;
+      coverUrl = nextCover;
+      Object.assign(user, {
+        avatar_url: nextAvatar,
+        cover_url: nextCover,
+        avatar_review_status: data.avatar_review_status || 'none',
+        cover_review_status: data.cover_review_status || 'none',
+        full_name: data.full_name || '',
+        first_name: data.first_name || '',
+        middle_name: data.middle_name || '',
+        last_name: data.last_name || '',
+        phone: data.phone || ''
+      });
+      if (Auth.currentUser) {
+        Object.assign(Auth.currentUser, {
+          full_name: user.full_name,
+          first_name: user.first_name,
+          middle_name: user.middle_name,
+          last_name: user.last_name,
+          phone: user.phone
+        });
+        localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
+      }
+      if (changed) {
+        paintAvatar();
+        paintCover();
+      }
+      paintName();
+      paintMediaNote();
+      // The details form was drawn before this sync finished
+      if (window.PersonalInfo && PersonalInfo.refresh) {
+        PersonalInfo.refresh(main.querySelector('#pfPersonal'), user);
+      }
+    } catch { /* keep what the profile already shows */ }
   }
 
   // A profile picture can be a photo or a short video
@@ -180,7 +237,7 @@ Pages.profileTab = function(main, user) {
   });
 
   main.querySelector('#pfShare').addEventListener('click', () => {
-    fbShareLink(fbProfileLink(user.username), name);
+    fbShareLink(fbProfileLink(user.username), fbDisplayName(user));
   });
 
   main.querySelector('#pfLogout').addEventListener('click', () => Auth.logout());
@@ -189,10 +246,7 @@ Pages.profileTab = function(main, user) {
 
   if (window.PersonalInfo) {
     PersonalInfo.render(main.querySelector('#pfPersonal'), user, {
-      onSaved: saved => {
-        const heading = main.querySelector('.fb-profile-name');
-        if (heading) heading.textContent = saved.full_name || user.username;
-      }
+      onSaved: () => paintName()
     });
   }
 
@@ -481,9 +535,90 @@ Pages.profileTab = function(main, user) {
     });
   }
 
+  // The first picture or video is approved by an admin, who checks it against
+  // the member's first name, last name and mobile number. Those columns only
+  // exist once 032_add_first_last_name.sql has run, so the question waits for
+  // them instead of blocking a picture upload
+  let identityReady = null;
+  async function identitySupported() {
+    if (identityReady !== null) return identityReady;
+    if (!sb) return false;
+    const { error } = await sb.from('users').select('first_name').limit(1);
+    identityReady = !error;
+    return identityReady;
+  }
+
+  // Already answered? The session on this device may not carry the columns, so
+  // read them from the account the first time a picture is submitted
+  async function identityOnFile() {
+    if (user.first_name && user.last_name && user.phone) return true;
+    if (!sb || !user.id) return false;
+    const { data } = await sb.from('users')
+      .select('first_name, middle_name, last_name, phone')
+      .eq('id', user.id)
+      .single();
+    if (!data) return false;
+    Object.assign(user, { first_name: data.first_name, middle_name: data.middle_name, last_name: data.last_name, phone: data.phone });
+    return !!(data.first_name && data.last_name && data.phone);
+  }
+
+  function askIdentity() {
+    return new Promise(resolve => {
+      const overlay = document.createElement('div');
+      overlay.className = 'cover-editor';
+      overlay.innerHTML = `
+        <div class="cover-editor-box fb-identity" role="dialog" aria-label="Your name and mobile number">
+          <h3>Before your picture is reviewed</h3>
+          <div class="form-group">
+            <label for="idFirst">First name <span class="req">*</span></label>
+            <input id="idFirst" type="text" autocomplete="given-name" value="${fbEscape(user.first_name || '')}">
+          </div>
+          <div class="form-group">
+            <label for="idMiddle">Middle name</label>
+            <input id="idMiddle" type="text" autocomplete="additional-name" value="${fbEscape(user.middle_name || '')}">
+          </div>
+          <div class="form-group">
+            <label for="idLast">Last name <span class="req">*</span></label>
+            <input id="idLast" type="text" autocomplete="family-name" value="${fbEscape(user.last_name || '')}">
+          </div>
+          <div class="form-group">
+            <label for="idMobile">Mobile number <span class="req">*</span></label>
+            <input id="idMobile" type="tel" inputmode="tel" autocomplete="tel" value="${fbEscape(user.phone || '')}">
+          </div>
+          <p class="cover-editor-hint">Asked once — an admin checks these with your first profile picture or video.</p>
+          <div class="cover-editor-actions">
+            <button class="fb-btn fb-btn-secondary" id="idCancel" type="button">Cancel</button>
+            <button class="fb-btn fb-btn-primary" id="idSave" type="button">Continue</button>
+          </div>
+        </div>`;
+      document.body.appendChild(overlay);
+      const first = overlay.querySelector('#idFirst');
+      const middle = overlay.querySelector('#idMiddle');
+      const last = overlay.querySelector('#idLast');
+      const mobile = overlay.querySelector('#idMobile');
+      first.focus();
+      const close = result => { overlay.remove(); resolve(result); };
+      overlay.querySelector('#idCancel').addEventListener('click', () => close(null));
+      overlay.querySelector('#idSave').addEventListener('click', () => {
+        const first_name = first.value.trim();
+        const middle_name = middle.value.trim();
+        const last_name = last.value.trim();
+        if (!first_name || !last_name) return showToast('Type your first and last name', 'error', 5000);
+        if (mobile.value.replace(/\D/g, '').length < 7) return showToast('Type your mobile number', 'error', 5000);
+        close({ first_name, middle_name, last_name, mobile: mobile.value.trim() });
+      });
+    });
+  }
+
   async function saveMedia(kind, file, crop, cropSize) {
     if (!file) return;
     if (ReadOnlyMode.block('Uploading photos and videos')) return;
+    // A profile picture goes to an admin, so the first one asks who the member is
+    let identity = null;
+    if (kind === 'avatar' && await identitySupported() && !(await identityOnFile())) {
+      identity = await askIdentity();
+      if (!identity) return;
+    }
     const label = kind === 'avatar' ? 'profile picture' : 'cover';
     const video = String(file.type || '').startsWith('video/');
     const previous = kind === 'avatar' ? avatarUrl : coverUrl;
@@ -503,6 +638,7 @@ Pages.profileTab = function(main, user) {
       return showToast('Connect the database to change your ' + label, 'error', 6000);
     }
 
+    mediaSaving = true;
     try {
       showToast('Updating ' + label + '…');
       if (video && file.size > 100 * 1024 * 1024) throw new Error('that video is larger than 100 MB');
@@ -512,7 +648,7 @@ Pages.profileTab = function(main, user) {
         // Phone photos (HEIC etc.) the browser cannot decode are uploaded as they are
         try { payload = await shrinkImage(file, kind === 'cover' ? 1800 : 640); } catch { payload = file; }
       }
-      const uploaded = await cloudinaryUpload(payload);
+      const uploaded = await uploadMedia(payload);
       if (!uploaded) throw new Error('image hosting is not connected');
       const url = !crop ? uploaded
         : video
@@ -522,15 +658,20 @@ Pages.profileTab = function(main, user) {
           });
 
       // An admin reviews a new picture or video before it appears on the profile
-      const { error } = await sb.rpc('submit_profile_media', {
-        p_user_id: user.id,
-        p_kind: kind,
-        p_url: url
-      });
+      // The name and number ride along only on the first submission, so a
+      // database without 032 keeps the plain three-argument call
+      const rpcArgs = { p_user_id: user.id, p_kind: kind, p_url: url };
+      if (identity) {
+        rpcArgs.p_first_name = identity.first_name;
+        rpcArgs.p_middle_name = identity.middle_name;
+        rpcArgs.p_last_name = identity.last_name;
+        rpcArgs.p_mobile = identity.mobile;
+      }
+      const { error } = await sb.rpc('submit_profile_media', rpcArgs);
       if (error) throw error;
 
       const { data: fresh } = await sb.from('users')
-        .select('avatar_url, cover_url, avatar_pending_url, cover_pending_url, avatar_review_status, cover_review_status')
+        .select('avatar_url, cover_url, avatar_pending_url, cover_pending_url, avatar_review_status, cover_review_status, first_name, middle_name, last_name, phone')
         .eq('id', user.id)
         .single();
       if (fresh) {
@@ -544,7 +685,12 @@ Pages.profileTab = function(main, user) {
       }
       paintAvatar();
       paintCover();
+      paintName();
       paintMediaNote();
+      // The identity sent with the first picture or video fills the details form
+      if (window.PersonalInfo && PersonalInfo.refresh) {
+        PersonalInfo.refresh(main.querySelector('#pfPersonal'), user);
+      }
 
       const review = fresh ? (kind === 'avatar' ? fresh.avatar_review_status : fresh.cover_review_status) : 'pending';
       showToast(review === 'approved'
@@ -553,10 +699,11 @@ Pages.profileTab = function(main, user) {
     } catch (e) {
       restore();
       const message = String(e.message || e);
-      showToast(/submit_profile_media|set_profile_media/.test(message)
-        ? 'Run 008_add_admin_controls.sql in Supabase, then try again'
+      showToast(/submit_profile_media|set_profile_media|does not exist/.test(message)
+        ? 'Run 008_add_admin_controls.sql, 032_add_first_last_name.sql and 034_add_middle_name.sql in Supabase, then try again'
         : 'Could not update your ' + label + ': ' + message, 'error', 6000);
     } finally {
+      mediaSaving = false;
       URL.revokeObjectURL(preview);
     }
   }
@@ -616,17 +763,18 @@ Pages.profileTab = function(main, user) {
   // a cover saved with framing shows that framing straight away
   if (framedRect(coverUrl)) paintCover();
 
-  // The follower count beside the name: friends count as followers, and below
-  // 10,000 followers only the range is shown; from 10,000 up the exact number
-  // is shown with thousands separators
+  // The counts beside the name: friends count as followers, and a posted video
+  // counts a view each time a member watches it to the end. Both start from
+  // their floor (10,000 followers / 20,000 views) and show the exact number
+  // once they pass it
   async function paintFollowerCount() {
     const labelEl = main.querySelector('#pfFollowerCount');
     if (!labelEl) return;
-    let count = 0;
-    if (window.Friends) {
-      try { count = await Friends.countFollowers(user.id); } catch { /* count stays 0 */ }
-    }
-    if (labelEl.isConnected) labelEl.textContent = fbFollowerLabel(count);
+    const [count, views] = await Promise.all([
+      window.Friends ? Friends.countFollowers(user.id).catch(() => 0) : Promise.resolve(0),
+      window.PostViews ? PostViews.count(user.id).catch(() => 0) : Promise.resolve(0)
+    ]);
+    if (labelEl.isConnected) labelEl.textContent = fbFollowerLabel(count, views);
   }
 
   // People / friends (team directory)
@@ -755,6 +903,7 @@ Pages.profileTab = function(main, user) {
 
   showTab('all');
   paintMediaNote();
+  syncProfileMedia();
   paintFollowerCount();
   loadPeople();
 };

@@ -7,14 +7,32 @@ function fbEscape(value) {
   }[c]));
 }
 
+// The name shown under a profile picture or video: the first and last name
+// collected for verification win, then the full name, then the handle
+function fbDisplayName(user) {
+  if (!user) return 'Member';
+  const full = [user.first_name, user.middle_name, user.last_name]
+    .map(part => String(part || '').trim())
+    .filter(Boolean)
+    .join(' ');
+  return full || user.full_name || user.username || 'Member';
+}
+
 // Followers are the member's friends — an accepted friend request is a follow,
-// so there is no follow button and no separate follower list. Under 10,000 the
-// exact number stays private and only the range is shown; from 10,000 up the
-// count is shown exactly, with thousands separators (10,234 followers).
-function fbFollowerLabel(count) {
-  const n = Number(count) || 0;
-  if (n < 10000) return 'within 10,000 followers';
-  return n.toLocaleString('en-US') + ' followers';
+// so there is no follow button and no separate follower list. Every profile
+// shows at least 10,000 followers and 20,000 views; a member who passes either
+// number shows the exact count instead (10,234 followers / 20,002 views).
+var FB_FOLLOWER_FLOOR = 10000;
+var FB_VIEW_FLOOR = 20000;
+
+function fbStatCount(value, floor) {
+  const n = Number(value) || 0;
+  return Math.max(n, floor).toLocaleString('en-US');
+}
+
+function fbFollowerLabel(count, views) {
+  return fbStatCount(count, FB_FOLLOWER_FLOOR) + ' followers / '
+    + fbStatCount(views, FB_VIEW_FLOOR) + ' views';
 }
 
 // The landing page cover, used as the cover of members who have not picked one
@@ -66,6 +84,8 @@ function fbBrandMark() {
 // Section icons: drawn glyphs that take the surrounding color, so a tab reads
 // white when idle and vivid blue when open (emoji fallback for anything else)
 const FB_NAV_GLYPHS = {
+  home: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M11.3 3.3a1.1 1.1 0 0 1 1.4 0l8 6.6a1 1 0 0 1-.6 1.8h-1.2v7.2a1.1 1.1 0 0 1-1.1 1.1h-3.6v-5a1.2 1.2 0 0 0-1.2-1.2h-2a1.2 1.2 0 0 0-1.2 1.2v5H6.2a1.1 1.1 0 0 1-1.1-1.1v-7.2H3.9a1 1 0 0 1-.6-1.8Z"/></svg>',
+  ads: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 12.6h3.6V20H4Zm6.2-8.6h3.6v16h-3.6Zm6.2 5h3.6V20h-3.6Z"/></svg>',
   friends: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M16 11a3.2 3.2 0 1 0-3.2-3.2A3.2 3.2 0 0 0 16 11Zm-8 0a3.2 3.2 0 1 0-3.2-3.2A3.2 3.2 0 0 0 8 11Zm0 1.8c-3.1 0-5.6 1.6-5.6 3.6v1.1h7.1v-1.1c0-1 .5-1.9 1.4-2.7a11 11 0 0 0-2.9-.9Zm8 0c-.6 0-1.2.06-1.7.18a4.2 4.2 0 0 1 1.5 3.3v1.1h6.2v-1.1c0-1.9-2.5-3.5-6-3.5Z"/></svg>',
   profile: '<svg class="fb-nav-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4.2 0-7.6 2.1-7.6 4.7v1.3h15.2v-1.3c0-2.6-3.4-4.7-7.6-4.7Z"/></svg>'
 };
@@ -100,10 +120,20 @@ function fbPaintPageBackground(url) {
 // phone downloads a fraction of the bytes and still looks right on screen
 function fbImageUrl(url, width) {
   const src = String(url || '');
+  // A photo kept in Google Drive is asked for as a thumbnail of the slot's
+  // width, so the feed never pulls the full-size original
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
+  if (drive) {
+    const w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+    return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (w || 1200);
+  }
   if (!width || !/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(src)) return src;
   if (/\/image\/upload\/[^/]*(f_auto|q_auto|w_\d)/.test(src)) return src;
   // A lite device is handed a smaller picture for the same slot
-  const w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+  let w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+  // A phone draws every slot in a narrow column, so a 960px copy is already
+  // sharp there and arrives far sooner over mobile data
+  if (w && window.innerWidth < 700) w = Math.min(w, 960);
   return src.replace('/image/upload/', '/image/upload/f_auto,q_auto,c_limit,w_' + w + '/');
 }
 
@@ -114,7 +144,10 @@ function fbVideoUrl(url, width) {
   const src = String(url || '');
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
-  const w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
+  let w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
+  // A phone plays a clip in a narrow column: 720px starts playing a whole lot
+  // sooner than the wide desktop copy
+  if (w && window.innerWidth < 700) w = Math.min(w, 720);
   const params = 'q_auto,f_auto' + (w ? ',c_limit,w_' + w : '');
   return src.replace('/video/upload/', '/video/upload/' + params + '/');
 }
@@ -123,6 +156,11 @@ function fbVideoUrl(url, width) {
 // nobody downloads a clip just to look at it
 function fbVideoPoster(url, width) {
   const clean = String(url || '').split('#')[0];
+  // A video kept in the owner's Drive is served through the app server, which
+  // has no frame to give: Drive's own thumbnail for the same file does, so the
+  // card still shows a picture instead of a black box until it is played
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(clean);
+  if (drive) return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (width || 720);
   const match = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(?:[^/]+\/)?([^/]+)$/.exec(clean);
   if (!match) return '';
   const name = match[2].replace(/\.[a-z0-9]+$/i, '') + '.jpg';
@@ -225,6 +263,9 @@ function fmtDate(d) {
 
 // Shrink a photo in the browser before uploading it (longest side capped)
 function shrinkImage(file, maxSide = 1400) {
+  // Nothing is uploaded with a side over 1600px: a phone sends a fraction of
+  // the bytes, and every slot in the app still shows it sharp
+  maxSide = Math.min(maxSide || 1400, 1600);
   // A phone picture is often 50 megapixels, and decoding one whole is what
   // makes a phone stop answering. A big file is decoded straight down to the
   // size that is kept; anything smaller takes the plain resize.
@@ -236,7 +277,7 @@ function shrinkImage(file, maxSide = 1400) {
 
 function canvasToJpeg(canvas) {
   return new Promise((resolve, reject) => canvas.toBlob(
-    blob => (blob ? resolve(blob) : reject(new Error('that file is not an image'))), 'image/jpeg', 0.85
+    blob => (blob ? resolve(blob) : reject(new Error('that file is not an image'))), 'image/jpeg', 0.82
   ));
 }
 

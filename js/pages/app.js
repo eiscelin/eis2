@@ -33,8 +33,17 @@ Pages.app = async function (el, startTab) {
         if (data.role && data.role !== user.role) {
           user.role = data.role;
           Auth.currentUser.role = data.role;
-          localStorage.setItem('chookee_user', JSON.stringify(Auth.currentUser));
         }
+        // An approved picture, video or cover lives in the database, not in the
+        // session saved on this device: take the fresh media so a member sees it
+        // after an admin approves it, without logging in again
+        Object.assign(user, {
+          avatar_url: data.avatar_url || '',
+          cover_url: data.cover_url || '',
+          avatar_review_status: data.avatar_review_status || 'none',
+          cover_review_status: data.cover_review_status || 'none'
+        });
+        localStorage.setItem('chookee_user', JSON.stringify(user));
         member = data;
       }
     } catch { /* accounts table not ready yet — keep the stored session */ }

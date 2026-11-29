@@ -595,24 +595,37 @@ window.Ads = (function () {
     let imageTimer = 0;
     // The ad leaves the page flow for a bar pinned under the top bar, so it
     // keeps playing and stays in view while the page scrolls; the spacer keeps
-    // the page from jumping, and the pinned width in the stylesheet keeps the ad
-    // on the cover's own column
+    // the page from jumping and gives pin() the cover's own column to line up
+    // with
     const spacer = document.createElement('div');
     spacer.className = 'fb-cover-ad-spacer';
     spacer.style.height = cover.offsetHeight + 'px';
     cover.parentElement.insertBefore(spacer, cover);
     const topbar = document.querySelector('.fb-topbar');
-    // Pinned under the top bar; the pinned width comes from the cover's own
-    // column in the stylesheet, so the ad lines up with the cover at any width
+    // The ad's own shape, once its picture or clip is known
+    let shape = 0;
+    // Pinned under the top bar and laid over the cover's own column — never
+    // centred on the window, which is off by the side rail — so the ad and its
+    // labels stay on the cover at every width
     function pin() {
-      cover.style.top = (topbar ? topbar.getBoundingClientRect().height : 0) + 'px';
+      const top = topbar ? topbar.getBoundingClientRect().height : 0;
+      const slot = spacer.getBoundingClientRect();
+      const cap = window.innerHeight * 0.42;
+      const ratio = shape || 16 / 9;
+      cover.style.top = top + 'px';
+      cover.style.left = slot.left + 'px';
+      cover.style.width = slot.width + 'px';
+      cover.style.height = Math.min(slot.width / ratio, cap) + 'px';
     }
     window.addEventListener('resize', pin);
 
     function fit() {
       const width = adMedia.videoWidth || adMedia.naturalWidth;
       const height = adMedia.videoHeight || adMedia.naturalHeight;
-      if (width && height) cover.style.aspectRatio = width + ' / ' + height;
+      if (width && height) {
+        shape = width / height;
+        pin();
+      }
     }
 
     let finished = false;
@@ -629,8 +642,7 @@ window.Ads = (function () {
       cover.classList.remove('fb-cover--ad');
       cover.classList.remove('fb-cover--pinned');
       window.removeEventListener('resize', pin);
-      cover.style.removeProperty('aspect-ratio');
-      cover.style.removeProperty('top');
+      ['top', 'left', 'width', 'height'].forEach(prop => cover.style.removeProperty(prop));
       if (ownCover && ownCover.tagName === 'VIDEO') ownCover.play().catch(() => {});
       if (onEnd) onEnd(!!failed);
     }
@@ -639,8 +651,6 @@ window.Ads = (function () {
     cover.classList.add('fb-cover--pinned');
     // Only once it is fixed does the measured box mean the right thing
     pin();
-    // A shape to pin with until the ad's own one is known
-    if (!cover.style.aspectRatio) cover.style.aspectRatio = '16 / 9';
     cover.appendChild(layer);
     bindChatButtons(layer);
     // The first cover ad on this page holds the page still until it ends

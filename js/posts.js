@@ -250,14 +250,22 @@ document.addEventListener('play', event => {
   if (video && video.tagName === 'VIDEO') bigClips.delete(video);
 }, true));
 
-function playVideoReaction(holder) {
+function playVideoReaction(holder, tapped) {
   const video = holder.querySelector('video');
   if (!video) return;
   clearTimeout(holder.rxStop);
-  // The posted video already holds the decoder, or another reaction clip is
-  // mid-motion: this one keeps growing on its still frame and plays its clip
-  // on a later turn, so the member's video never stutters
-  if (bigClipPlaying() || anotherClipBusy(holder)) return;
+  if (tapped) {
+    // The member asked for this clip by tapping it, so it takes the decoder
+    // from the other reaction clips instead of waiting for a turn
+    document.querySelectorAll('.fb-post-summary .fb-rx-video').forEach(other => {
+      if (other !== holder) stopReactionClip(other);
+    });
+  } else if (bigClipPlaying() || anotherClipBusy(holder)) {
+    // The posted video already holds the decoder, or another reaction clip is
+    // mid-motion: this one keeps growing on its still frame and plays its clip
+    // on a later turn, so the member's video never stutters
+    return;
+  }
   const card = holder.closest('[data-post]');
   // Silent unless the member switched this post's sound on
   const soundOn = card ? rxSoundOn(card.dataset.post) : false;
@@ -328,9 +336,17 @@ function runReactionTurn(card) {
   }
   // The post's grow switch is off: its reactions stay still
   if (card.querySelector('.fb-face-anim-off')) return RX_TURN_MS;
-  // A video post spins its bigger reaction slot to the next upload instead
+  // A video post spins its bigger reaction slot to the next upload instead.
+  // The slot plays an uploaded clip while it holds it, so a phone sees the
+  // reaction move here too, not only its first frame
   const rotor = card.querySelector('.fb-rx-rotor');
-  if (rotor) return spinRotor(rotor);
+  if (rotor) {
+    const hold = spinRotor(rotor);
+    const clip = rotor.querySelector('.fb-rx-rotor-item.active .fb-rx-video');
+    if (!clip) return hold;
+    playVideoReaction(clip);
+    return Math.max(hold, REACTION_VIDEO_MAX * 1000);
+  }
   const faces = card.querySelectorAll('.fb-post-summary .fb-rx-face');
   if (!faces.length) return 0;
   const turn = (rxTurnAt.get(card) || 0) % faces.length;
@@ -402,7 +418,10 @@ function postMediaHtml(post) {
   // the member presses play, so a phone scrolling past a feed of clips never
   // buffers them all at once
   const poster = fbVideoPoster(post.media_url, 720);
-  return `<div class="fb-post-media"><video class="fb-post-media-el" src="${fbEscape(fbVideoUrl(post.media_url, 960))}"${poster ? ` poster="${fbEscape(poster)}"` : ''} controls playsinline preload="none" data-post-id="${fbEscape(post.id || '')}" data-post-user="${fbEscape(post.user_id || '')}"></video></div>`;
+  // Nothing to show up front: the phone reads the head of the clip and paints
+  // its first frame instead, so the card is not a black box before it is played
+  const src = fbVideoUrl(post.media_url, 960) + (poster ? '' : '#t=0.1');
+  return `<div class="fb-post-media"><video class="fb-post-media-el" src="${fbEscape(src)}"${poster ? ` poster="${fbEscape(poster)}"` : ''} controls playsinline preload="none" data-post-id="${fbEscape(post.id || '')}" data-post-user="${fbEscape(post.user_id || '')}"></video></div>`;
 }
 
 const POST_AUDIENCES = {
@@ -521,6 +540,9 @@ Posts.card = function (post, ctx) {
   const canHideAuthor = !!ctx.friendsOnly && !!viewer.id
     && String(post.user_id) !== String(viewer.id)
     && !!ctx.friendIds && ctx.friendIds.has(String(post.user_id));
+  // The member who wrote the post, or an admin, can change or delete it
+  const canManage = !!viewer.id && (String(post.user_id) === String(viewer.id)
+    || (typeof AdminModerate !== 'undefined' && AdminModerate.can()));
 
   return `<article class="fb-card fb-post-card" data-post="${fbEscape(post.id)}">
     <div class="fb-post-head">
@@ -529,9 +551,16 @@ Posts.card = function (post, ctx) {
         <a class="fb-post-name" href="${postProfileHref(authorUsername)}">${fbEscape(authorName)}</a>
         <div class="fb-post-time">${fbEscape(postTimeAgo(post.created_at))} · <span title="${audience.label}" aria-label="${audience.label}">${audience.icon}</span></div>
       </div>
-      ${(canHideAuthor || showFaceSwitches) ? `<span class="fb-post-toggles">
+      ${(canHideAuthor || showFaceSwitches || canManage) ? `<span class="fb-post-toggles">
         ${canHideAuthor ? `<button class="fb-post-hide" type="button" data-act="hide-author" data-author="${fbEscape(post.user_id)}" title="Hide posts from ${fbEscape(authorName)}" aria-label="Hide posts from ${fbEscape(authorName)}">✕</button>` : ''}
         ${showFaceSwitches ? `${postFaceAnimSwitch(post.id, faceOff)}${postRxSoundSwitch(post.id, rxSoundOn(post.id))}` : ''}
+        ${canManage ? `<span class="fb-post-menu">
+          <button class="fb-post-more" type="button" data-act="post-menu" aria-haspopup="true" aria-expanded="false" aria-label="Post options" title="Post options">⋯</button>
+          <div class="fb-post-menu-list" data-post-menu hidden>
+            <button type="button" data-act="edit-post"><span aria-hidden="true">✏️</span> Edit post</button>
+            <button type="button" data-act="delete-post"><span aria-hidden="true">🗑️</span> Delete post</button>
+          </div>
+        </span>` : ''}
       </span>` : ''}
     </div>
     ${post.content ? `<div class="fb-post-text">${fbEscape(post.content)}</div>` : ''}
@@ -637,9 +666,15 @@ Posts.composer = function (root, opts) {
     uploadBar.style.width = '0%';
     uploadLabel.textContent = 'Uploading ' + noun + '…';
     submit.textContent = 'Uploading…';
+    // One line, only ever forward: a host that gives up halfway and hands the
+    // file to the next one would otherwise restart the count from zero and read
+    // as a second upload
+    let shown = 0;
     return {
       progress(fraction) {
         const pct = Math.max(0, Math.min(100, Math.round(fraction * 100)));
+        if (pct < shown) return;
+        shown = pct;
         uploadBar.style.width = pct + '%';
         // The last chunk is still being processed by the host after it arrives
         if (pct >= 100) {
@@ -714,7 +749,7 @@ Posts.composer = function (root, opts) {
         const isVideo = String(file.type || '').startsWith('video/');
         upload = beginUpload(isVideo ? 'video' : 'photo');
         const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
-        mediaUrl = await cloudinaryUpload(payload, fraction => upload.progress(fraction));
+        mediaUrl = await uploadMedia(payload, fraction => upload.progress(fraction));
         if (!mediaUrl) throw new Error('image hosting is not connected');
         mediaType = isVideo ? 'video' : 'image';
       }
@@ -1441,6 +1476,63 @@ Posts.mount = function (listEl, opts) {
     await refreshCard(postId);
   }
 
+  // ---------- Changing or deleting a post ----------
+  // Only the member who wrote the post and an admin get the post menu
+  function canManagePost(post) {
+    return !!post && !!viewer.id && (String(post.user_id) === String(viewer.id)
+      || (typeof AdminModerate !== 'undefined' && AdminModerate.can()));
+  }
+
+  function closePostMenus() {
+    listEl.querySelectorAll('[data-post-menu]').forEach(menu => { menu.hidden = true; });
+    listEl.querySelectorAll('[data-act="post-menu"]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
+  }
+
+  function togglePostMenu(button) {
+    const menu = button.parentElement.querySelector('[data-post-menu]');
+    if (!menu) return;
+    const willOpen = menu.hidden;
+    closePostMenus();
+    menu.hidden = !willOpen;
+    button.setAttribute('aria-expanded', String(willOpen));
+  }
+
+  // Repaints one card with the words or media the member just saved
+  function replacePost(postId, changes) {
+    const key = String(postId);
+    const post = findPost(key);
+    if (!post) return;
+    Object.assign(post, changes);
+    const el = listEl.querySelector(`[data-post="${key}"]`);
+    if (el) el.outerHTML = Posts.card(post, ctxFor(post));
+    Posts.startReactionTurns();
+    startCommentSpotlight();
+  }
+
+  function editPost(postId) {
+    const post = findPost(postId);
+    if (!post || !canManagePost(post)) return;
+    Posts.editPost(post, {
+      viewer,
+      onDone: changes => replacePost(postId, changes)
+    });
+  }
+
+  async function deletePost(postId) {
+    const post = findPost(postId);
+    if (!post || !canManagePost(post)) return;
+    const key = String(postId);
+    const removed = await Posts.deletePost(post, {
+      commentIds: (state.comments.get(key) || []).map(c => c.id)
+    });
+    if (!removed) return;
+    state.posts = state.posts.filter(p => String(p.id) !== key);
+    state.comments.delete(key);
+    state.reactions.delete(key);
+    const el = listEl.querySelector(`[data-post="${key}"]`);
+    if (el) el.remove();
+  }
+
   // Accepted friends of the signed-in member, used for the "Friends" audience.
   // The stories row asks for the same list, so it is fetched once per page load
   async function loadFriendIds() {
@@ -1552,13 +1644,18 @@ Posts.mount = function (listEl, opts) {
   // dialog, so the add button asks which one to open first. A computer keeps
   // the single file dialog it always had.
   function pickReactionFile() {
-    if (!window.matchMedia('(pointer: coarse)').matches) return pickFileFrom('image/*,video/*');
+    // A phone is not always a coarse pointer (a stylus, or a browser reporting
+    // a mouse): a touch screen on a small window gets the chooser too, so the
+    // add button always answers a thumb
+    const touch = window.matchMedia('(pointer: coarse)').matches
+      || ((navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 900);
+    if (!touch) return pickFileFrom('image/*,video/*');
     return new Promise(resolve => {
       const sheet = document.createElement('div');
       sheet.className = 'fb-rx-source';
       sheet.innerHTML = `<div class="fb-rx-source-panel" role="dialog" aria-label="Add a reaction">
         <button class="fb-rx-source-btn" type="button" data-source="library"><span aria-hidden="true">🖼️</span><span>Photo or video</span></button>
-        <button class="fb-rx-source-btn" type="button" data-source="photo"><span aria-hidden="true">📷</span><span>Take a photo</span></button>
+        <button class="fb-rx-source-btn" type="button" data-source="camera"><span aria-hidden="true">📷</span><span>Camera — photo or video</span></button>
         <button class="fb-rx-source-btn" type="button" data-source="record"><span aria-hidden="true">🎥</span><span>Record a video</span></button>
         <button class="fb-rx-source-btn fb-rx-source-cancel" type="button" data-source="cancel">Cancel</button>
       </div>`;
@@ -1574,10 +1671,12 @@ Posts.mount = function (listEl, opts) {
         }
         const source = btn.dataset.source;
         if (source === 'cancel') return close(null);
-        // Asked for inside the tap, so the phone opens the dialog itself
+        // Asked for inside the tap, so the phone opens the dialog itself. The
+        // camera is asked for photos and videos, so it opens with its video
+        // mode to hand as well as its shutter
         const file = source === 'library' ? await pickFileFrom('image/*,video/*')
-          : source === 'photo' ? await pickFileFrom('image/*', 'environment')
-            : await pickFileFrom('video/*', 'environment');
+          : source === 'record' ? await pickFileFrom('video/*', 'environment')
+            : await pickFileFrom('image/*,video/*', 'environment');
         close(file);
       });
       document.body.appendChild(sheet);
@@ -1643,7 +1742,7 @@ Posts.mount = function (listEl, opts) {
         showToast('Uploading your face…', '', 6000);
         blob = await postFaceSquare(file).catch(() => file);
       }
-      const url = await cloudinaryUpload(blob);
+      const url = await uploadMedia(blob);
       if (!url) throw new Error('media hosting is not connected');
       const media = readReactionStore();
       if (!media.some(m => m.url === url)) media.push({ url, kind });
@@ -1707,6 +1806,8 @@ Posts.mount = function (listEl, opts) {
       if (!listEl.isConnected) return document.removeEventListener('click', onDocClick);
       // Tapping the phone's source sheet is not tapping away from the shelf
       if (e.target.closest('.fb-rx-source')) return;
+      // A click outside the post menu closes it
+      if (!e.target.closest('.fb-post-menu')) closePostMenus();
       if (!state.openPicker) return;
       if (e.target.closest('.fb-react-wrap.open')) return;
       closePickers();
@@ -1720,7 +1821,17 @@ Posts.mount = function (listEl, opts) {
       // A phone shifts the page when its picker or camera closes: the shelf the
       // member is uploading from stays put through that
       if (rxPicking) return;
-      if (state.openPicker) closePickers();
+      if (!state.openPicker) return;
+      // A phone also nudges the page while a thumb rests on it, and its address
+      // bar slides on the smallest scroll. The shelf stays open like the one on
+      // a computer and only goes once its own post has been scrolled away
+      const open = listEl.querySelector('.fb-react-wrap.open');
+      if (open) {
+        const box = open.getBoundingClientRect();
+        const height = window.innerHeight || 0;
+        if (box.bottom > 0 && box.top < height) return;
+      }
+      closePickers();
     };
     document.addEventListener('click', onDocClick);
     document.addEventListener('keydown', onDocKey);
@@ -1755,6 +1866,14 @@ Posts.mount = function (listEl, opts) {
   });
 
   listEl.addEventListener('click', async e => {
+    // A tapped reaction clip plays at once. A tap is the one start every phone
+    // allows — a low-end Android, and an iPhone in low-power mode, refuse to
+    // start a video on their own
+    const tappedClip = e.target.closest('.fb-post-summary .fb-rx-video');
+    if (tappedClip && !e.target.closest('button, a')) {
+      playVideoReaction(tappedClip, true);
+      return;
+    }
     // Visitors who are not signed in can read posts and their reactions, not add to them.
     // The grow/sound switches are local display settings, so they keep working.
     const guarded = e.target.closest('[data-act], .fb-reaction-option');
@@ -1768,7 +1887,8 @@ Posts.mount = function (listEl, opts) {
     const actName = guarded ? (guarded.dataset.act || '') : '';
     const readOnlyAct = guarded && !guarded.classList.contains('fb-reaction-option')
       && (/^toggle-/.test(actName) || actName === 'focus-comment' || actName === 'show-author'
-        || actName === 'load-more');
+        || actName === 'load-more' || actName === 'post-menu' || actName === 'edit-post'
+        || actName === 'delete-post');
     if (guarded && !readOnlyAct && ReadOnlyMode.block('Reacting, commenting and sharing')) {
       e.preventDefault();
       return;
@@ -1838,6 +1958,15 @@ Posts.mount = function (listEl, opts) {
     }
     if (kind === 'edit-comment' && commentEl) return editComment(postId, commentEl);
     if (kind === 'delete-comment' && commentEl) return deleteComment(postId, commentEl.dataset.comment);
+    if (kind === 'post-menu') return togglePostMenu(act);
+    if (kind === 'edit-post') {
+      closePostMenus();
+      return editPost(postId);
+    }
+    if (kind === 'delete-post') {
+      closePostMenus();
+      return deletePost(postId);
+    }
     if (kind === 'share') {
       const post = findPost(postId);
       if (post) openShare(post);

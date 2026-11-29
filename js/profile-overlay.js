@@ -554,7 +554,7 @@ var ProfileOverlay = (function () {
             // Phone photos the browser cannot decode (HEIC) go up as they are
             try { payload = await shrinkImage(file, 1600); } catch { payload = file; }
           }
-          const url = await cloudinaryUpload(payload);
+          const url = await uploadMedia(payload);
           if (!url) throw new Error('image hosting is not connected');
           state[kind] = url;
         }
