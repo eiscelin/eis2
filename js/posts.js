@@ -421,7 +421,7 @@ function postMediaHtml(post) {
   // Nothing to show up front: the phone reads the head of the clip and paints
   // its first frame instead, so the card is not a black box before it is played
   const src = fbVideoUrl(post.media_url, 960) + (poster ? '' : '#t=0.1');
-  return `<div class="fb-post-media"><video class="fb-post-media-el" src="${fbEscape(src)}"${poster ? ` poster="${fbEscape(poster)}"` : ''} controls playsinline preload="${poster ? 'none' : 'metadata'}" data-post-id="${fbEscape(post.id || '')}" data-post-user="${fbEscape(post.user_id || '')}"></video></div>`;
+  return `<div class="fb-post-media"><video class="fb-post-media-el" src="${fbEscape(src)}"${poster ? ` poster="${fbEscape(poster)}"` : ''} controls playsinline preload="none" data-post-id="${fbEscape(post.id || '')}" data-post-user="${fbEscape(post.user_id || '')}"></video></div>`;
 }
 
 const POST_AUDIENCES = {
