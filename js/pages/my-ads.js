@@ -95,9 +95,9 @@ Pages.myAdsTab = function (main, user) {
 
   submitBtn.addEventListener('click', async () => {
     if (!file) return showToast('Choose an ad image or video first', 'error');
-    const isVideo = String(file.type || '').startsWith('video/');
-    if (isVideo && file.size > 100 * 1024 * 1024) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
-    if (!isVideo && file.size > 20 * 1024 * 1024) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
+    const isVideo = uploadIsVideo(file);
+    if (isVideo && file.size > UPLOAD_VIDEO_MAX) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_MB + ' MB or smaller', 'error', 5000);
+    if (!isVideo && file.size > UPLOAD_IMAGE_MAX) return showToast('Photos must be ' + UPLOAD_IMAGE_MAX_MB + ' MB or smaller', 'error', 5000);
     const type = typeEl.value;
     const raw = valueEl.value.trim();
     if (type && !raw) return showToast(type === 'mobile' ? 'Add your mobile number' : 'Add your Facebook page', 'error', 5000);

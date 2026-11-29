@@ -620,7 +620,7 @@ Pages.profileTab = function(main, user) {
       if (!identity) return;
     }
     const label = kind === 'avatar' ? 'profile picture' : 'cover';
-    const video = String(file.type || '').startsWith('video/');
+    const video = uploadIsVideo(file);
     const previous = kind === 'avatar' ? avatarUrl : coverUrl;
     const preview = URL.createObjectURL(file);
 
@@ -641,8 +641,8 @@ Pages.profileTab = function(main, user) {
     mediaSaving = true;
     try {
       showToast('Updating ' + label + '…');
-      if (video && file.size > 100 * 1024 * 1024) throw new Error('that video is larger than 100 MB');
-      if (!video && file.size > 20 * 1024 * 1024) throw new Error('that image is larger than 20 MB');
+      if (video && file.size > UPLOAD_VIDEO_MAX) throw new Error('that video is larger than ' + UPLOAD_VIDEO_MAX_MB + ' MB');
+      if (!video && file.size > UPLOAD_IMAGE_MAX) throw new Error('that image is larger than ' + UPLOAD_IMAGE_MAX_MB + ' MB');
       let payload = file;
       if (!video && !crop) {
         // Phone photos (HEIC etc.) the browser cannot decode are uploaded as they are
@@ -732,7 +732,7 @@ Pages.profileTab = function(main, user) {
     avatarFile.value = '';
     if (!file) return;
     // A profile video runs 5 seconds at most
-    if (String(file.type || '').startsWith('video/')) {
+    if (uploadIsVideo(file)) {
       try {
         const seconds = await coverVideoSeconds(file);
         if (isFinite(seconds) && seconds > 5.5) return showToast('A profile video can be 5 seconds at most', 'error', 6000);
@@ -747,7 +747,7 @@ Pages.profileTab = function(main, user) {
     coverFile.value = '';
     if (!file) return;
     // A cover video runs 30 seconds at most, and an admin can turn it off
-    if (String(file.type || '').startsWith('video/')) {
+    if (uploadIsVideo(file)) {
       if (!coverVideoOn) return showToast('Cover videos are turned off by an admin', 'error', 6000);
       try {
         const seconds = await coverVideoSeconds(file);

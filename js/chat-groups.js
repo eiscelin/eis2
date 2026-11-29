@@ -1,8 +1,8 @@
 // Group chats for friends: create a group, invite people with a link, and send
 // text, photos, videos and files in one thread.
 window.GroupChat = (function () {
-  const MAX_IMAGE = 20 * 1024 * 1024;
-  const MAX_VIDEO = 100 * 1024 * 1024;
+  const MAX_IMAGE = UPLOAD_IMAGE_MAX;
+  const MAX_VIDEO = UPLOAD_VIDEO_MAX;
   const MAX_FILE = 25 * 1024 * 1024;
   // Star so a database that has not run the reply/pin migration yet still loads
   const MESSAGE_COLUMNS = '*';
@@ -304,10 +304,8 @@ window.GroupChat = (function () {
   }
 
   function kindOf(file) {
-    const type = String((file && file.type) || '');
-    if (type.indexOf('image/') === 0) return 'image';
-    if (type.indexOf('video/') === 0) return 'video';
-    return 'file';
+    // A phone may hand a video over without saying it is one
+    return uploadKind(file) || 'file';
   }
 
   // Uploads one picked file and posts it into the group thread. A file that is

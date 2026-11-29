@@ -5,7 +5,7 @@ async function gdriveUpload(blob, onProgress) {
   const res = await uploadRequest({
     url: '/api/drive/upload',
     headers: {
-      'Content-Type': blob.type || 'image/jpeg',
+      'Content-Type': uploadContentType(blob),
       'X-File-Name': encodeURIComponent(uploadFileName(blob))
     },
     body: blob,

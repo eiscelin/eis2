@@ -1,8 +1,8 @@
 // Member posts — text with a photo or video, Facebook-style reactions and comments
 var Posts = window.Posts || {};
 
-const POST_VIDEO_MAX = 100 * 1024 * 1024;
-const POST_IMAGE_MAX = 20 * 1024 * 1024;
+const POST_VIDEO_MAX = UPLOAD_VIDEO_MAX;
+const POST_IMAGE_MAX = UPLOAD_IMAGE_MAX;
 
 const FB_REACTIONS = {
   like: { label: 'Like', color: '#1877f2' },
@@ -699,7 +699,7 @@ Posts.composer = function (root, opts) {
       return;
     }
     const url = URL.createObjectURL(file);
-    const isVideo = String(file.type || '').startsWith('video/');
+    const isVideo = uploadIsVideo(file);
     preview.hidden = false;
     preview.innerHTML = `${isVideo
       ? `<video class="fb-composer-media" src="${url}" muted playsinline controls></video>`
@@ -719,9 +719,9 @@ Posts.composer = function (root, opts) {
       const picked = input.files && input.files[0];
       input.value = '';
       if (!picked) return;
-      const isVideo = String(picked.type || '').startsWith('video/');
-      if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
-      if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
+      const isVideo = uploadIsVideo(picked);
+      if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_MB + ' MB or smaller', 'error', 5000);
+      if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be ' + UPLOAD_IMAGE_MAX_MB + ' MB or smaller', 'error', 5000);
       file = picked;
       paintPreview();
     });
@@ -746,7 +746,7 @@ Posts.composer = function (root, opts) {
       let mediaUrl = '';
       let mediaType = '';
       if (file) {
-        const isVideo = String(file.type || '').startsWith('video/');
+        const isVideo = uploadIsVideo(file);
         upload = beginUpload(isVideo ? 'video' : 'photo');
         const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
         mediaUrl = await uploadMedia(payload, fraction => upload.progress(fraction));
@@ -1723,9 +1723,10 @@ Posts.mount = function (listEl, opts) {
     holdPickerOpen(key);
     if (!file) return;
     if (!sb || !viewer.id) return showToast('Sign in to save your own reaction', 'error');
-    const type = String(file.type || '');
-    const video = type.startsWith('video/');
-    if (!video && !type.startsWith('image/')) {
+    // A phone may hand the clip over without saying it is a video
+    const pickedKind = uploadKind(file);
+    const video = pickedKind === 'video';
+    if (!pickedKind) {
       return showToast('Choose a photo or a video of 5 seconds or less', 'error');
     }
     try {

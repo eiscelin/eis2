@@ -133,9 +133,9 @@ Posts.editPost = function (post, opts) {
       const picked = input.files && input.files[0];
       input.value = '';
       if (!picked) return;
-      const isVideo = String(picked.type || '').startsWith('video/');
-      if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
-      if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
+      const isVideo = uploadIsVideo(picked);
+      if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_MB + ' MB or smaller', 'error', 5000);
+      if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be ' + UPLOAD_IMAGE_MAX_MB + ' MB or smaller', 'error', 5000);
       file = picked;
       removed = false;
       paintMedia();

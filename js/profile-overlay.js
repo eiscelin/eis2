@@ -548,7 +548,7 @@ var ProfileOverlay = (function () {
         for (const kind of ['image', 'video']) {
           const file = picked[kind];
           if (!file) continue;
-          if (kind === 'video' && file.size > 100 * 1024 * 1024) throw new Error('that video is larger than 100 MB');
+          if (kind === 'video' && file.size > UPLOAD_VIDEO_MAX) throw new Error('that video is larger than ' + UPLOAD_VIDEO_MAX_MB + ' MB');
           let payload = file;
           if (kind === 'image') {
             // Phone photos the browser cannot decode (HEIC) go up as they are

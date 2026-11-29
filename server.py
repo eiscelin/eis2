@@ -14,7 +14,9 @@ import urllib.parse
 import urllib.error
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-MAX_VIDEO_BYTES = 100 * 1024 * 1024
+# A phone records big clips, so a video gets room far beyond a photo. Kept in
+# step with UPLOAD_VIDEO_MAX in js/upload.js.
+MAX_VIDEO_BYTES = 250 * 1024 * 1024
 
 # The sandbox preview must always show the file being edited, so there the
 # browser revalidates every asset. Anywhere else (a plain server.py deployment)
@@ -64,13 +66,38 @@ def compressed_body(path, mtime, data):
     return packed, True
 
 
-def is_video(content_type):
-    return (content_type or '').startswith('video/')
+# A phone's picker does not always say what it picked: a gallery video can
+# arrive with no type at all or as application/octet-stream. The name decides
+# then, so a phone video is measured against the video limit and Drive stores
+# it as the video it is.
+VIDEO_MIME_TYPES = {
+    '.mp4': 'video/mp4', '.m4v': 'video/x-m4v', '.mov': 'video/quicktime',
+    '.webm': 'video/webm', '.3gp': 'video/3gpp', '.mkv': 'video/x-matroska',
+    '.avi': 'video/x-msvideo'
+}
+IMAGE_MIME_TYPES = {
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+    '.webp': 'image/webp', '.gif': 'image/gif', '.heic': 'image/heic',
+    '.heif': 'image/heif', '.bmp': 'image/bmp', '.avif': 'image/avif'
+}
+
+
+def upload_content_type(content_type, filename=''):
+    """The real type of an upload, from what the picker said or from the name."""
+    content_type = (content_type or '').strip()
+    if content_type.startswith('video/') or content_type.startswith('image/'):
+        return content_type
+    ext = os.path.splitext(urllib.parse.unquote(filename or ''))[1].lower()
+    return VIDEO_MIME_TYPES.get(ext) or IMAGE_MIME_TYPES.get(ext) or content_type or 'image/jpeg'
+
+
+def is_video(content_type, filename=''):
+    return upload_content_type(content_type, filename).startswith('video/')
 
 
 def safe_filename(name, content_type):
     """Keep the original name so Drive keeps the real video format."""
-    default = 'upload.mp4' if is_video(content_type) else 'upload.jpg'
+    default = 'upload.mp4' if is_video(content_type, name) else 'upload.jpg'
     name = os.path.basename(urllib.parse.unquote(name or '').strip())
     name = ''.join(c for c in name if c.isalnum() or c in '._-')
     return name if name and '.' in name else default
@@ -213,6 +240,7 @@ def drive_upload(data, content_type, filename):
     token = drive_access_token()
     if not token:
         raise RuntimeError('Google Drive is not connected')
+    content_type = upload_content_type(content_type, filename)
     name = safe_filename(filename, content_type)
     start = urllib.request.Request(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
@@ -360,13 +388,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not google_oauth_settings() or not drive_state().get('refresh_token'):
             return self.send_json(501, {'error': 'Google Drive is not connected'})
         content_type = self.headers.get('Content-Type') or 'image/jpeg'
-        limit = MAX_VIDEO_BYTES if is_video(content_type) else MAX_UPLOAD_BYTES
+        filename = self.headers.get('X-File-Name') or ''
+        limit = MAX_VIDEO_BYTES if is_video(content_type, filename) else MAX_UPLOAD_BYTES
         length = int(self.headers.get('Content-Length') or 0)
         if length <= 0 or length > limit:
             return self.send_json(413, {'error': 'File must be smaller than %d MB' % (limit // (1024 * 1024))})
         data = self.rfile.read(length)
         try:
-            url = drive_upload(data, content_type, self.headers.get('X-File-Name') or '')
+            url = drive_upload(data, content_type, filename)
         except urllib.error.HTTPError as e:
             return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:
