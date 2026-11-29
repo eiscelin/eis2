@@ -248,6 +248,35 @@ def _range_end(value):
     return int(match.group(2)) if match else -1
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Look at where Google sends the sign-in instead of following it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def drive_redirect_accepted(settings, redirect_uri):
+    """Whether Google will accept this exact callback address for the OAuth client."""
+    query = urllib.parse.urlencode({
+        'client_id': settings['client_id'],
+        'redirect_uri': redirect_uri,
+        'response_type': 'code',
+        'scope': GOOGLE_SCOPE,
+        'access_type': 'offline',
+        'prompt': 'consent',
+        'state': 'check'
+    })
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        opener.open(GOOGLE_AUTH_URL + '?' + query, timeout=20).read()
+        return True
+    except urllib.error.HTTPError as e:
+        # Google bounces an unregistered callback to its error page
+        return 'authError' not in (e.headers.get('Location') or '')
+    except Exception:
+        return None  # Google was unreachable: say nothing rather than guess
+
+
 class DriveUpload:
     """One file on its way to Drive, chunk by chunk, in order.
 
@@ -446,6 +475,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             'email': state.get('email', ''),
             'redirectUri': self.drive_redirect_uri()
         })
+
+    def serve_drive_redirect_check(self):
+        """Tell the admin panel whether Google accepts the callback address yet."""
+        settings = google_oauth_settings()
+        if not settings:
+            return self.send_json(200, {'ok': False, 'reason': 'missing'})
+        accepted = drive_redirect_accepted(settings, self.drive_redirect_uri())
+        self.send_json(200, {'ok': accepted is not False, 'unknown': accepted is None})
 
     def start_drive_oauth(self):
         settings = google_oauth_settings()
@@ -811,6 +848,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.finish_drive_oauth()
         if path == '/api/drive/status':
             return self.serve_drive_status()
+        if path == '/api/drive/redirect-check':
+            return self.serve_drive_redirect_check()
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
             return self.serve_drive_media(media.group(1))

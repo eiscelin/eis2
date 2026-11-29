@@ -1327,10 +1327,21 @@ var Pages = window.Pages || {};
     badge.textContent = status.connected ? 'Connected' : 'Not connected';
     badge.className = 'admin-badge ' + (status.connected ? 'admin-badge-active' : 'admin-badge-pending');
 
+    // The Google sign-in finishes in its own tab, so this card catches up as
+    // soon as the member comes back to this one
+    if (renderStorageCard.onFocus) window.removeEventListener('focus', renderStorageCard.onFocus);
+    renderStorageCard.onFocus = () => {
+      if (!document.body.contains(target)) return;
+      renderStorageCard.check = null; // the console may have been changed meanwhile
+      renderStorageCard(body);
+    };
+    window.addEventListener('focus', renderStorageCard.onFocus);
+
     if (status.connected) {
       target.innerHTML = `
         <p class="admin-hint">Uploads are saved in ${fbEscape(status.email || 'your Google Drive')}.</p>
         <div class="admin-me-actions">
+          <a class="admin-approve" href="/oauth/google/start" target="_blank" rel="noopener">Reconnect Google Drive</a>
           <button class="admin-tool" id="driveDisconnect" type="button">Disconnect Google Drive</button>
         </div>`;
       target.querySelector('#driveDisconnect').addEventListener('click', async () => {
@@ -1347,8 +1358,9 @@ var Pages = window.Pages || {};
       return;
     }
 
+    const redirectUri = status.redirectUri || location.origin + '/oauth/google/callback';
+
     if (!status.configured) {
-      const redirectUri = status.redirectUri || location.origin + '/oauth/google/callback';
       target.innerHTML = `
         <p class="admin-hint">Google sign-in is not set up yet. In Google Cloud Console, enable the Google Drive API and create an OAuth client of type “Web application”, add this authorized redirect URI, then set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for the app:</p>
         <p class="admin-hint"><code class="admin-redirect">${fbEscape(redirectUri)}</code></p>`;
@@ -1365,8 +1377,41 @@ var Pages = window.Pages || {};
     target.innerHTML = `
       <p class="admin-hint">Sign in with the Google account whose storage you want to use. Only the files this app creates are visible to it.</p>
       <div class="admin-me-actions">
-        <a class="admin-approve" href="/oauth/google/start">Connect Google Drive</a>
-      </div>`;
+        <a class="admin-approve" href="/oauth/google/start" target="_blank" rel="noopener">Connect Google Drive</a>
+        <button class="admin-tool" id="driveCopy" type="button">Copy redirect URI</button>
+      </div>
+      <p class="admin-hint">Google only accepts this exact address. If it says the redirect URI does not match, paste it into the OAuth client in Google Cloud Console (Credentials → your Web application client → Authorized redirect URIs), then connect again:</p>
+      <p class="admin-hint"><code class="admin-redirect">${fbEscape(redirectUri)}</code></p>`;
+    target.querySelector('#driveCopy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(redirectUri);
+        showToast('Redirect URI copied', 'success');
+      } catch {
+        showToast('Copy the address shown below', 'error');
+      }
+    });
+
+    // Ask Google whether it takes this exact address, so the member learns it
+    // here instead of on Google's error page
+    const line = document.createElement('p');
+    line.className = 'admin-hint';
+    line.id = 'driveCheck';
+    line.textContent = 'Checking this address with Google…';
+    target.appendChild(line);
+    if (!renderStorageCard.check) {
+      renderStorageCard.check = fetch('/api/drive/redirect-check')
+        .then(res => (res.ok ? res.json() : { unknown: true }))
+        .catch(() => ({ unknown: true }));
+    }
+    renderStorageCard.check.then(check => {
+      const shown = target.querySelector('#driveCheck');
+      if (!shown) return;
+      if (check.unknown) { shown.remove(); return; }
+      shown.className = 'admin-hint ' + (check.ok ? 'drive-check-ok' : 'drive-check-bad');
+      shown.textContent = check.ok
+        ? 'Google accepts this address — connect above.'
+        : 'Google does not accept this address yet. Add it to the OAuth client in Google Cloud Console, then come back to this tab.';
+    });
   }
 
   // ===================== My profile =====================
