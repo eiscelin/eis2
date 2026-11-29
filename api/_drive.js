@@ -154,10 +154,13 @@ async function driveError(res) {
   return data.error_description || 'Google Drive upload failed';
 }
 
-// Resumable upload into the connected Drive, then share it by link.
-export async function uploadToDrive(buffer, contentType, filename) {
+// Ask Drive for a resumable session the browser finishes itself. The file never
+// passes through this function, so the host's small request body limit no
+// longer caps a video's size.
+export async function createUploadSession(filename, contentType, length) {
   const token = await accessToken();
   if (!token) throw new Error('Google Drive is not connected');
+  const type = contentType || 'image/jpeg';
   const start = await fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
     {
@@ -165,34 +168,59 @@ export async function uploadToDrive(buffer, contentType, filename) {
       headers: {
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': contentType,
-        'X-Upload-Content-Length': String(buffer.length)
+        'X-Upload-Content-Type': type,
+        'X-Upload-Content-Length': String(Number(length) || 0)
       },
-      body: JSON.stringify({ name: safeFilename(filename, contentType), mimeType: contentType })
+      body: JSON.stringify({ name: safeFilename(filename, type), mimeType: type })
     }
   );
   if (!start.ok) throw new Error(await driveError(start));
-  const uploadUrl = start.headers.get('location');
-  if (!uploadUrl) throw new Error('Google Drive did not accept the upload');
+  const session = start.headers.get('location');
+  if (!session) throw new Error('Google Drive did not accept the upload');
+  return { session, type };
+}
 
-  const put = await fetch(uploadUrl, {
+// One slice of a file, passed on to the upload session Drive handed out. 308 is
+// Drive saying "send the next slice", not a failure.
+export async function uploadChunk(session, contentType, contentRange, buffer) {
+  const headers = { 'Content-Type': contentType || 'application/octet-stream' };
+  if (contentRange) headers['Content-Range'] = contentRange;
+  const put = await fetch(session, { method: 'PUT', headers, body: buffer, redirect: 'manual' });
+  if (put.status === 308) return { ok: true };
+  if (!put.ok) throw new Error(await driveError(put));
+  const file = await put.json().catch(() => ({}));
+  return file.id ? { id: file.id } : { ok: true };
+}
+
+// Share an uploaded file by link, then hand back the URL the app stores.
+export async function finishUpload(fileId, contentType) {
+  const token = await accessToken();
+  if (!token) throw new Error('Google Drive is not connected');
+  try {
+    await fetch(
+      'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '/permissions',
+      {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: 'reader', type: 'anyone' })
+      }
+    );
+  } catch {
+    /* the file still uploads; only the public link is missing */
+  }
+  return drivePublicUrl(fileId, contentType);
+}
+
+// Resumable upload into the connected Drive, then share it by link.
+export async function uploadToDrive(buffer, contentType, filename) {
+  const { session, type } = await createUploadSession(filename, contentType, buffer.length);
+  const put = await fetch(session, {
     method: 'PUT',
-    headers: { 'Content-Type': contentType },
+    headers: { 'Content-Type': type },
     body: buffer
   });
   if (!put.ok) throw new Error(await driveError(put));
   const file = await put.json().catch(() => ({}));
   if (!file.id) throw new Error('Google Drive did not return the file');
-
-  // Anyone with the link can open it, so a post keeps showing its picture
-  try {
-    await fetch('https://www.googleapis.com/drive/v3/files/' + file.id + '/permissions', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'reader', type: 'anyone' })
-    });
-  } catch {
-    /* the file still uploads; only the public link is missing */
-  }
-  return drivePublicUrl(file.id, contentType);
+  return finishUpload(file.id, type);
 }

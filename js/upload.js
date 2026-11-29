@@ -62,26 +62,39 @@ function uploadIsVideo(file) {
   return uploadKind(file) === 'video';
 }
 
-// How long the picked clip runs, in seconds. A clip the browser cannot read
-// answers 0 so an odd format is uploaded rather than blocked on a guess.
+// How long the picked clip runs, in seconds. iOS answers a bogus duration until
+// the clip is seeked past its end, so an unusable answer is re-read that way. A
+// clip the browser still cannot measure answers 0 and is uploaded rather than
+// blocked on a guess.
 function uploadVideoSeconds(file) {
   return new Promise(resolve => {
     const url = URL.createObjectURL(file);
     const probe = document.createElement('video');
+    probe.preload = 'metadata';
+    probe.muted = true;
+    probe.playsInline = true;
     let settled = false;
+    let timer = null;
+    const usable = seconds => Number.isFinite(seconds) && seconds > 0 && seconds < 1e7;
     const done = seconds => {
       if (settled) return;
       settled = true;
-      URL.revokeObjectURL(url);
+      clearTimeout(timer);
+      probe.onloadedmetadata = probe.ontimeupdate = probe.onerror = null;
       probe.removeAttribute('src');
-      probe.load();
-      resolve(Number.isFinite(seconds) && seconds > 0 ? seconds : 0);
+      try { probe.load(); } catch { /* the probe is thrown away anyway */ }
+      URL.revokeObjectURL(url);
+      resolve(usable(seconds) ? seconds : 0);
     };
-    probe.preload = 'metadata';
-    probe.onloadedmetadata = () => done(probe.duration);
+    probe.onloadedmetadata = () => {
+      if (usable(probe.duration)) return done(probe.duration);
+      // Seeking past the end makes the real length available
+      try { probe.currentTime = 1e101; } catch { done(0); }
+    };
+    probe.ontimeupdate = () => done(probe.duration);
     probe.onerror = () => done(0);
     // A clip whose metadata never arrives is not held hostage
-    setTimeout(() => done(0), 15000);
+    timer = setTimeout(() => done(0), 15000);
     probe.src = url;
   });
 }

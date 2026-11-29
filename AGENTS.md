@@ -36,8 +36,11 @@ Verify a weak phone by re-running `/js/device-profile.js` with the navigator stu
 
 ## Storage — Google Drive only
 Every photo, video and chat file is stored in the owner's connected Google Drive:
-`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which posts it to
-`/api/drive/upload`. There is no Cloudinary or R2 path any more — no upload preset,
+`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which asks
+`/api/drive/session` for a resumable session, sends the file in 4 MB slices to
+`/api/drive/chunk`, then calls `/api/drive/finish` to share it. The slices exist
+because a serverless host caps one request body at about 4.5 MB (Vercel), so a
+video never fits in a single request. There is no Cloudinary or R2 path any more — no upload preset,
 no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
 connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
 connected". Media is served back through `/api/drive/media/<id>`; photos are shown
@@ -58,4 +61,7 @@ has to be made again.
 
 ## Notes
 - No build step, no dependencies, no secrets required.
+- A video is limited by its length — 3 minutes, `uploadVideoTooLong` in `js/upload.js` —
+  not by its file size. `uploadVideoSeconds` seeks past the end when the browser reports
+  no usable duration, which is what iOS does with a freshly picked clip.
 - `index.html` is bind-mounted into the nginx container, so edits appear on reload (call `reload_preview` after edits since there is no live-reload dev server).
