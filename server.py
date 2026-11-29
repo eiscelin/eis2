@@ -86,6 +86,17 @@ GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 DRIVE_STATE_PATH = os.environ.get('DRIVE_STATE_PATH') or '/data/google-drive.json'
 DRIVE_MEDIA_PATH = re.compile(r'^/api/drive/media/([A-Za-z0-9_-]+)$')
 
+# The sandbox preview keeps no Drive connection of its own: it borrows the one
+# the live deployment already holds, so a file uploaded in the preview lands in
+# the same Drive as the published site.
+DRIVE_UPSTREAM = (os.environ.get('DRIVE_UPSTREAM') or '').rstrip('/')
+
+
+def drive_upstream():
+    """True when this server has no Drive connection and must borrow the live one."""
+    return bool(DRIVE_UPSTREAM) and not (
+        google_oauth_settings() and drive_state().get('refresh_token'))
+
 # Short-lived OAuth attempts, so a stale callback link cannot be replayed
 _drive_states = {}
 
@@ -183,38 +194,42 @@ def drive_public_url(file_id, content_type):
     return 'https://lh3.googleusercontent.com/d/' + file_id
 
 
-def drive_upload(data, content_type, filename):
-    """Resumable upload into the connected Drive, then share it by link."""
+def drive_start_upload(content_type, filename, length, origin=''):
+    """Open a resumable upload session, so a big video can go straight to Drive."""
     token = drive_access_token()
     if not token:
         raise RuntimeError('Google Drive is not connected')
-    name = safe_filename(filename, content_type)
+    headers = {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': content_type,
+        'X-Upload-Content-Length': str(length)
+    }
+    # Drive ties the session to the origin that opened it, and answers the
+    # browser's own PUT with that origin only — without it the upload is refused
+    if origin:
+        headers['Origin'] = origin
     start = urllib.request.Request(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
-        data=json.dumps({'name': name, 'mimeType': content_type}).encode(),
-        headers={
-            'Authorization': 'Bearer ' + token,
-            'Content-Type': 'application/json; charset=UTF-8',
-            'X-Upload-Content-Type': content_type,
-            'X-Upload-Content-Length': str(len(data))
-        },
+        data=json.dumps({
+            'name': safe_filename(filename, content_type),
+            'mimeType': content_type
+        }).encode(),
+        headers=headers,
         method='POST'
     )
     with urllib.request.urlopen(start, timeout=60) as res:
         upload_url = res.headers.get('Location')
     if not upload_url:
         raise RuntimeError('Google Drive did not accept the upload')
-    put = urllib.request.Request(
-        upload_url,
-        data=data,
-        headers={'Content-Type': content_type, 'Content-Length': str(len(data))},
-        method='PUT'
-    )
-    with urllib.request.urlopen(put, timeout=600) as res:
-        file_id = json.loads(res.read().decode()).get('id')
-    if not file_id:
-        raise RuntimeError('Google Drive did not return the file')
-    # Anyone with the link can open it, so a post keeps showing its media
+    return upload_url
+
+
+def share_drive_file(file_id):
+    """Anyone with the link can open it, so a post keeps showing its media."""
+    token = drive_access_token()
+    if not token:
+        return
     try:
         share = urllib.request.Request(
             'https://www.googleapis.com/drive/v3/files/%s/permissions' % file_id,
@@ -225,6 +240,32 @@ def drive_upload(data, content_type, filename):
         urllib.request.urlopen(share, timeout=30).read()
     except Exception:
         pass
+
+
+def drive_error_message(error):
+    """Google's own words about a refused upload, when it sends them."""
+    message = 'Google Drive upload failed'
+    try:
+        message = json.loads(error.read().decode())['error']['message'] or message
+    except Exception:
+        pass
+    return message
+
+
+def drive_upload(data, content_type, filename):
+    """Resumable upload into the connected Drive, then share it by link."""
+    upload_url = drive_start_upload(content_type, filename, len(data))
+    put = urllib.request.Request(
+        upload_url,
+        data=data,
+        headers={'Content-Type': content_type, 'Content-Length': str(len(data))},
+        method='PUT'
+    )
+    with urllib.request.urlopen(put, timeout=600) as res:
+        file_id = json.loads(res.read().decode()).get('id')
+    if not file_id:
+        raise RuntimeError('Google Drive did not return the file')
+    share_drive_file(file_id)
     return drive_public_url(file_id, content_type)
 
 
@@ -343,15 +384,93 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             url = drive_upload(data, content_type, self.headers.get('X-File-Name') or '')
         except urllib.error.HTTPError as e:
-            message = 'Google Drive upload failed'
-            try:
-                message = json.loads(e.read().decode())['error']['message'] or message
-            except Exception:
-                pass
-            return self.send_json(502, {'error': message})
+            return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:
             return self.send_json(502, {'error': str(e)})
         return self.send_json(200, {'url': url})
+
+    def drive_session_request(self):
+        """Opens the Drive upload a big video is sent to, since a hosted server
+        refuses a request body over 4.5 MB."""
+        if not google_oauth_settings() or not drive_state().get('refresh_token'):
+            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        content_type = self.headers.get('Content-Type') or 'video/mp4'
+        try:
+            length = int(self.headers.get('X-File-Size') or 0)
+        except ValueError:
+            length = 0
+        if length <= 0:
+            return self.send_json(400, {'error': 'No file size received'})
+        try:
+            upload_url = drive_start_upload(
+                content_type, self.headers.get('X-File-Name') or '', length,
+                self.public_origin())
+        except urllib.error.HTTPError as e:
+            return self.send_json(502, {'error': drive_error_message(e)})
+        except Exception as e:
+            return self.send_json(502, {'error': str(e)})
+        return self.send_json(200, {'uploadUrl': upload_url})
+
+    def drive_finish_request(self):
+        """Shares a file the browser uploaded itself, and gives back its address."""
+        file_id = self.headers.get('X-File-Id') or ''
+        if not DRIVE_MEDIA_PATH.match('/api/drive/media/' + file_id):
+            return self.send_json(400, {'error': 'Unknown file'})
+        if not google_oauth_settings() or not drive_state().get('refresh_token'):
+            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        share_drive_file(file_id)
+        content_type = self.headers.get('Content-Type') or 'video/mp4'
+        return self.send_json(200, {'url': drive_public_url(file_id, content_type)})
+
+    def proxy_drive(self):
+        """Hands a storage request to the live deployment that holds the Drive
+        account, and streams its answer back."""
+        body = b''
+        if self.command == 'POST':
+            length = int(self.headers.get('Content-Length') or 0)
+            if length > MAX_VIDEO_BYTES:
+                return self.send_json(413, {'error': 'File is too large'})
+            body = self.rfile.read(length) if length else b''
+        headers = {}
+        for name in ('Content-Type', 'X-File-Name', 'X-File-Size', 'X-File-Id',
+                     'Origin', 'Range', 'Accept'):
+            value = self.headers.get(name)
+            if value:
+                headers[name] = value
+        if self.path.split('?')[0] == '/api/drive/session':
+            # Drive binds the upload session to the browser's origin, so the
+            # deployment must be told it even when this proxy makes the call
+            headers['Origin'] = self.headers.get('Origin') or self.public_origin()
+        request = urllib.request.Request(
+            DRIVE_UPSTREAM + self.path,
+            data=body or None,
+            headers=headers,
+            method=self.command
+        )
+        try:
+            upstream = urllib.request.urlopen(request, timeout=120)
+        except urllib.error.HTTPError as error:
+            upstream = error
+        except Exception:
+            return self.send_json(502, {'error': 'The live site could not be reached'})
+        with upstream:
+            self.send_response(getattr(upstream, 'status', None) or upstream.code)
+            for name in ('Content-Type', 'Content-Length', 'Content-Range',
+                         'Accept-Ranges', 'Cache-Control'):
+                value = upstream.headers.get(name)
+                if value:
+                    self.send_header(name, value)
+            if not upstream.headers.get('Content-Length'):
+                # Without a length the browser waits for the close to end the body
+                self.send_header('Connection', 'close')
+                self.close_connection = True
+            self.end_headers()
+            if self.command == 'HEAD':
+                return
+            try:
+                shutil.copyfileobj(upstream, self.wfile)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
 
     def drive_disconnect(self):
         token = drive_state().get('refresh_token')
@@ -507,9 +626,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split('?')[0]
-        if path == '/api/drive/upload':
-            return self.drive_upload_request()
-        if path == '/api/drive/disconnect':
+        if path in ('/api/drive/upload', '/api/drive/session',
+                    '/api/drive/finish', '/api/drive/disconnect'):
+            if drive_upstream():
+                return self.proxy_drive()
+            if path == '/api/drive/upload':
+                return self.drive_upload_request()
+            if path == '/api/drive/session':
+                return self.drive_session_request()
+            if path == '/api/drive/finish':
+                return self.drive_finish_request()
             return self.drive_disconnect()
         return self.send_error(404)
 
@@ -519,6 +645,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_config(head=True)
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
+            if drive_upstream():
+                return self.proxy_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static(head=True)
 
@@ -527,13 +655,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_config()
         path = self.path.split('?')[0]
         if path == '/oauth/google/start':
+            if drive_upstream():
+                return self.redirect(DRIVE_UPSTREAM + '/oauth/google/start')
             return self.start_drive_oauth()
         if path == '/oauth/google/callback':
             return self.finish_drive_oauth()
         if path == '/api/drive/status':
+            if drive_upstream():
+                return self.proxy_drive()
             return self.serve_drive_status()
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
+            if drive_upstream():
+                return self.proxy_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static()
 
