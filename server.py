@@ -188,6 +188,26 @@ def drive_public_url(file_id, content_type):
     return 'https://lh3.googleusercontent.com/d/' + file_id
 
 
+def drive_error_message(error):
+    """Why Google refused the request, in words the app can show.
+
+    The Drive API answers {"error": {"message": ...}}, while the token endpoint
+    answers {"error": "invalid_grant", "error_description": ...} — a dead
+    connection is the common one, and it has to say so instead of a vague
+    "upload failed".
+    """
+    try:
+        data = json.loads(error.read().decode())
+    except Exception:
+        return 'Google Drive upload failed'
+    detail = data.get('error')
+    if isinstance(detail, dict):
+        return detail.get('message') or 'Google Drive upload failed'
+    if detail == 'invalid_grant':
+        return 'The Google Drive connection has expired — reconnect it in Admin > Storage'
+    return data.get('error_description') or 'Google Drive upload failed'
+
+
 def drive_upload(data, content_type, filename):
     """Resumable upload into the connected Drive, then share it by link."""
     token = drive_access_token()
@@ -348,12 +368,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             url = drive_upload(data, content_type, self.headers.get('X-File-Name') or '')
         except urllib.error.HTTPError as e:
-            message = 'Google Drive upload failed'
-            try:
-                message = json.loads(e.read().decode())['error']['message'] or message
-            except Exception:
-                pass
-            return self.send_json(502, {'error': message})
+            return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:
             return self.send_json(502, {'error': str(e)})
         return self.send_json(200, {'url': url})

@@ -143,9 +143,15 @@ export function safeFilename(name, contentType) {
   return cleaned && cleaned.includes('.') ? cleaned : fallback;
 }
 
+// The Drive API answers {error: {message}}, the token endpoint answers
+// {error: 'invalid_grant', error_description} — a dead connection has to say so.
 async function driveError(res) {
   const data = await res.json().catch(() => ({}));
-  return (data.error && data.error.message) || 'Google Drive upload failed';
+  if (data.error && data.error.message) return data.error.message;
+  if (data.error === 'invalid_grant') {
+    return 'The Google Drive connection has expired — reconnect it in Admin > Storage';
+  }
+  return data.error_description || 'Google Drive upload failed';
 }
 
 // Resumable upload into the connected Drive, then share it by link.
