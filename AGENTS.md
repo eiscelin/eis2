@@ -15,13 +15,13 @@ phone with `fb-lite` on `<html>`. The ONLY thing that changes with the device is
 live glass blur: `css/facebook.css` turns `--fb-glass-blur` off and removes
 `backdrop-filter` from every element under `html.fb-lite`.
 
-Everything else is identical on a cheap Android and a flagship — same features, same
-photos, same clips, same animations, same feed. In particular nothing branches on the
-device for media: `fbImageUrl` / `fbVideoUrl` / `fbVideoPoster` in
-`js/pages/shared.js` size a photo or clip to the slot it fills (960px photos / 720px
-clips only in a column narrower than 700px, because that is all the column can show),
-never to the device. Do not add device-based caps or feature switches; if a heavy
-effect needs one, make the effect cheaper instead.
+On a weak phone the media is also asked for smaller, the same standard as the ads
+branch: `DeviceProfile.imageWidth` caps a photo at 640px and `videoWidth` caps a clip
+at 720px, applied in `fbImageUrl` / `fbVideoUrl` / `fbVideoPoster`
+(`js/pages/shared.js`) — including the Drive thumbnail width. A strong device keeps
+the full slot width. Reaction clips stay at 160px and reaction faces at 96px in
+`js/reactions.js`: they are drawn in a tiny slot, and a big clip there is what makes
+a feed crawl on a phone.
 
 Two behaviours key on what is on screen or whether the tab is visible, never on the
 device:
