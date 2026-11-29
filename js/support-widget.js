@@ -159,7 +159,9 @@
       return;
     }
     root.classList.remove('dock-bar', 'dock-compact');
-    if (cover && dockAboveCover(cover)) return;
+    // A phone keeps the button floating on top of the page: parked above a
+    // profile cover it lands in the middle of the content instead
+    if (cover && window.innerWidth > 900 && dockAboveCover(cover)) return;
     root.classList.remove('dock-cover');
     root.style.removeProperty('--sup-top');
     root.style.removeProperty('--sup-left');
