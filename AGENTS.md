@@ -60,6 +60,16 @@ Drive takes them in order. The sandbox server keeps its own proxy protocol
 (`/start`, `/chunk`, `/finish`), which the same client uses when `start` answers
 with an id instead of an address.
 
+### Preview uploads go to the live site
+The preview server has no Drive of its own — Google only accepts the callback of the
+address the account was connected on. When `DRIVE_UPSTREAM` names that address (the
+live deployment, `https://meday2026.vercel.app`), `server.py` hands every
+`/api/drive/...` call to it: the browser still uploads to the preview origin, so no
+cross-origin upload is involved, and the server relays the 4 MB chunks on. A clip
+stored by the live site plays back through the preview the same way. Sign-in also
+hops to that address, so connecting there shows up in the preview. Unset,
+`server.py` uses its own connection exactly as before.
+
 ### Drive sign-in callback
 The callback is `<origin>/oauth/google/callback`. On a host that changes per
 release (Vercel preview URLs) set `PUBLIC_APP_URL` to the one fixed address, e.g.

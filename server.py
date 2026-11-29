@@ -97,6 +97,14 @@ GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 DRIVE_STATE_PATH = os.environ.get('DRIVE_STATE_PATH') or '/data/google-drive.json'
 DRIVE_MEDIA_PATH = re.compile(r'^/api/drive/media/([A-Za-z0-9_-]+)$')
+# The preview has no Drive of its own: Google only accepts the sign-in callback
+# of the address the account was connected on. When DRIVE_UPSTREAM names that
+# address (the live deployment, e.g. https://meday2026.vercel.app), every Drive
+# call the page makes is handed to it, so a photo or a 99 MB video uploaded in
+# the preview lands in the same Drive as the live site, and the clip plays back
+# from there. Unset, this server uses its own connection exactly as before.
+DRIVE_UPSTREAM = (os.environ.get('DRIVE_UPSTREAM') or '').strip().rstrip('/')
+DRIVE_RELAY_PATHS = ('/api/drive/status', '/api/drive/disconnect')
 
 
 def configured_app_url():
@@ -835,8 +843,65 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not head:
             self.wfile.write(data)
 
+    def relay_drive(self):
+        """Hand a Drive call to the deployment that holds the connection."""
+        length = int(self.headers.get('Content-Length') or 0)
+        body = self.rfile.read(length) if length else None
+        headers = {}
+        for name in ('Content-Type', 'Content-Range', 'Range',
+                     'X-File-Name', 'X-File-Size', 'X-Drive-Upload'):
+            value = self.headers.get(name)
+            if value:
+                headers[name] = value
+        request = urllib.request.Request(
+            DRIVE_UPSTREAM + self.path, data=body, headers=headers, method=self.command
+        )
+        try:
+            upstream = urllib.request.urlopen(request, timeout=180)
+        except urllib.error.HTTPError as error:
+            upstream = error  # its own answer, with the reason the page shows
+        except Exception:
+            return self.send_json(502, {'error': 'The live site could not be reached'})
+        with upstream:
+            content_type = upstream.headers.get('Content-Type') or 'application/json'
+            if 'json' in content_type:
+                payload = upstream.read()
+                # A stored clip is served by the live site, so the preview plays
+                # it from there instead of looking for a local copy
+                payload = payload.replace(
+                    b'"/api/drive/media/',
+                    ('"' + DRIVE_UPSTREAM + '/api/drive/media/').encode()
+                )
+                self.send_response(upstream.status)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(payload)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(payload)
+                return
+            # A video streams straight through, Range requests and all
+            self.send_response(upstream.status)
+            self.send_header('Content-Type', content_type)
+            for name in ('Content-Length', 'Content-Range', 'Accept-Ranges', 'Cache-Control'):
+                value = upstream.headers.get(name)
+                if value:
+                    self.send_header(name, value)
+            if not upstream.headers.get('Content-Length'):
+                self.send_header('Connection', 'close')
+            self.end_headers()
+            if self.command == 'HEAD':
+                return
+            while True:
+                chunk = upstream.read(64 * 1024)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+
     def do_POST(self):
         path = self.path.split('?')[0]
+        if DRIVE_UPSTREAM and (path.startswith('/api/drive/upload/') or path in DRIVE_RELAY_PATHS):
+            return self.relay_drive()
         if path == '/api/drive/upload':
             return self.drive_upload_request()
         if path == '/api/drive/upload/start':
@@ -851,6 +916,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         path = self.path.split('?')[0]
+        if DRIVE_UPSTREAM and path == '/api/drive/upload/chunk':
+            return self.relay_drive()
         if path == '/api/drive/upload/chunk':
             return self.drive_upload_chunk()
         return self.send_error(404)
@@ -861,6 +928,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_config(head=True)
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
+            if DRIVE_UPSTREAM:
+                return self.relay_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static(head=True)
 
@@ -868,7 +937,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/config.js' or self.path.startswith('/config.js?'):
             return self.serve_config()
         path = self.path.split('?')[0]
+        if DRIVE_UPSTREAM and (path in DRIVE_RELAY_PATHS or DRIVE_MEDIA_PATH.match(path)):
+            return self.relay_drive()
         if path == '/oauth/google/start':
+            # Sign-in has to happen on the address Google holds the callback for
+            if DRIVE_UPSTREAM:
+                return self.redirect(DRIVE_UPSTREAM + '/oauth/google/start')
             return self.start_drive_oauth()
         if path == '/oauth/google/callback':
             return self.finish_drive_oauth()
