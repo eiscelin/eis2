@@ -1,0 +1,51 @@
+/* ===================== Device-adaptive effects =====================
+   js/device-profile.js puts .fb-perf-low or .fb-perf-mid on <html> from what
+   the device and connection report, and from how the app's own first seconds
+   ran. This file loads after every other stylesheet so it is the last word,
+   and every rule is written against that one class — a page, card or control
+   added later inherits the same adaptation without a line of its own code.
+   Every feature stays on every step; only the paint-heavy part goes. */
+
+/* ---------- Low: no live blur anywhere ----------
+   A cheap Android GPU re-blurs the whole pane behind it for every frame it
+   scrolls or plays, so panes keep their fill, edge and glint and lose the blur */
+html.fb-perf-low { --fb-glass-blur: none; }
+html.fb-perf-low *,
+html.fb-perf-low *::before,
+html.fb-perf-low *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ---------- Low: a reaction still shows its turn, as one short pop ----------
+   The 2 s grow-and-wiggle repaints the card (and any video beside it) on every
+   frame, which is what a weak phone cannot carry */
+html.fb-perf-low .fb-rx-turning {
+  animation: fb-rx-adaptive-pop 0.5s ease-out !important;
+  will-change: auto;
+}
+@keyframes fb-rx-adaptive-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.45); }
+  100% { transform: scale(1); }
+}
+/* The reaction shelf opens without the stagger, and a highlighted comment keeps
+   its colour without the pulsing glow */
+html.fb-perf-low .fb-react-wrap.open .fb-reaction-option .fb-rx { animation: none !important; }
+html.fb-perf-low .fb-comment-spotlight > .fb-comment-main > .fb-comment-bubble { animation: none !important; }
+
+/* ---------- Mid: the glass stays, the grow gets shorter and never spins ---------- */
+html.fb-perf-mid .fb-rx-turning { animation: fb-rx-adaptive-grow 1.1s ease-in-out !important; }
+@keyframes fb-rx-adaptive-grow {
+  0% { transform: scale(1); }
+  35% { transform: scale(3); }
+  65% { transform: scale(3); }
+  100% { transform: scale(1); }
+}
+
+/* The member's own switch that stops the growing faces keeps the last word on
+   every step */
+html.fb-perf-low .fb-face-anim-off .fb-rx-face,
+html.fb-perf-mid .fb-face-anim-off .fb-rx-face {
+  animation: none !important;
+}
