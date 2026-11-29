@@ -148,8 +148,10 @@ async function driveError(res) {
   return (data.error && data.error.message) || 'Google Drive upload failed';
 }
 
-// Resumable upload into the connected Drive, then share it by link.
-export async function uploadToDrive(buffer, contentType, filename) {
+// A resumable session the browser can PUT the file to itself. A phone's photo or
+// clip is then never handed to this app's server, whose request body stops at a
+// few megabytes (4.5 MB on Vercel), which is why anything past that failed.
+export async function startUploadSession(contentType, filename, size) {
   const token = await accessToken();
   if (!token) throw new Error('Google Drive is not connected');
   const start = await fetch(
@@ -160,7 +162,7 @@ export async function uploadToDrive(buffer, contentType, filename) {
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json; charset=UTF-8',
         'X-Upload-Content-Type': contentType,
-        'X-Upload-Content-Length': String(buffer.length)
+        ...(size > 0 ? { 'X-Upload-Content-Length': String(size) } : {})
       },
       body: JSON.stringify({ name: safeFilename(filename, contentType), mimeType: contentType })
     }
@@ -168,7 +170,50 @@ export async function uploadToDrive(buffer, contentType, filename) {
   if (!start.ok) throw new Error(await driveError(start));
   const uploadUrl = start.headers.get('location');
   if (!uploadUrl) throw new Error('Google Drive did not accept the upload');
+  return uploadUrl;
+}
 
+// The session address is the only thing that may be put to, so a request can
+// never be pointed at another host
+export function isDriveSessionUrl(url) {
+  return /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\?[^#]*upload_id=/.test(String(url || ''));
+}
+
+// One piece of the file into the open session. A piece stays under the app
+// server's request body cap (4.5 MB on Vercel), which is what lets a 100 MB clip
+// upload at all: Google's own endpoint refuses the browser's preflight, so the
+// pieces go through the app instead of straight to Google.
+export async function sendChunk(uploadUrl, chunk, contentType, range) {
+  const put = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType, 'Content-Range': range },
+    body: chunk
+  });
+  if (put.status === 308) return { done: false };
+  if (!put.ok) throw new Error(await driveError(put));
+  const file = await put.json().catch(() => ({}));
+  if (!file.id) throw new Error('Google Drive did not return the file');
+  return { done: true, id: file.id };
+}
+
+// Anyone with the link can open it, so a post keeps showing its picture
+export async function shareFile(fileId) {
+  const token = await accessToken();
+  if (!token) throw new Error('Google Drive is not connected');
+  try {
+    await fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '/permissions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'reader', type: 'anyone' })
+    });
+  } catch {
+    /* the file still uploads; only the public link is missing */
+  }
+}
+
+// Resumable upload into the connected Drive, then share it by link.
+export async function uploadToDrive(buffer, contentType, filename) {
+  const uploadUrl = await startUploadSession(contentType, filename, buffer.length);
   const put = await fetch(uploadUrl, {
     method: 'PUT',
     headers: { 'Content-Type': contentType },
@@ -177,16 +222,6 @@ export async function uploadToDrive(buffer, contentType, filename) {
   if (!put.ok) throw new Error(await driveError(put));
   const file = await put.json().catch(() => ({}));
   if (!file.id) throw new Error('Google Drive did not return the file');
-
-  // Anyone with the link can open it, so a post keeps showing its picture
-  try {
-    await fetch('https://www.googleapis.com/drive/v3/files/' + file.id + '/permissions', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'reader', type: 'anyone' })
-    });
-  } catch {
-    /* the file still uploads; only the public link is missing */
-  }
+  await shareFile(file.id);
   return drivePublicUrl(file.id, contentType);
 }

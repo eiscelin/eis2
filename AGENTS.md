@@ -36,11 +36,20 @@ Verify a weak phone by re-running `/js/device-profile.js` with the navigator stu
 
 ## Storage — Google Drive only
 Every photo, video and chat file is stored in the owner's connected Google Drive:
-`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which posts it to
-`/api/drive/upload`. There is no Cloudinary or R2 path any more — no upload preset,
-no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
-connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
-connected". Media is served back through `/api/drive/media/<id>`; photos are shown
+`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which asks
+`/api/drive/session` for a resumable session, sends the file to `/api/drive/chunk` in
+3 MB pieces, and then calls `/api/drive/finish` to share the new file and get the
+address the app stores. The pieces are what make a 100 MB clip work: a single request
+body stops at 4.5 MB on Vercel (the old `/api/drive/upload` path, which failed with a
+413 past that), and Google's upload endpoint refuses the browser's preflight, so the
+bytes cannot go straight from the page either. `/api/drive/upload` stays for one-shot
+small uploads.
+`api/*.js` is the Vercel deployment and `server.py` the sandbox server — both expose
+the same three routes, so a change there must be made in both. There is no Cloudinary
+or R2 path any more — no upload preset, no bucket keys, and `/config.js` exposes only
+the Supabase values. Drive must be connected in Admin > Storage, otherwise an upload
+fails with "Google Drive is not connected"; without that connection the upload path
+cannot be exercised in the sandbox at all. Media is served back through `/api/drive/media/<id>`; photos are shown
 through Drive's own thumbnail (`sz=w<width>`). Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.

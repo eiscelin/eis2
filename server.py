@@ -183,38 +183,75 @@ def drive_public_url(file_id, content_type):
     return 'https://lh3.googleusercontent.com/d/' + file_id
 
 
-def drive_upload(data, content_type, filename):
-    """Resumable upload into the connected Drive, then share it by link."""
+DRIVE_SESSION_RE = re.compile(r'^https://www\.googleapis\.com/upload/drive/v3/files\?[^#]*upload_id=')
+DRIVE_RANGE_RE = re.compile(r'^bytes \d+-\d+/\d+$')
+MAX_CHUNK_BYTES = 8 * 1024 * 1024
+
+
+def drive_send_chunk(upload_url, data, content_type, content_range):
+    """One piece of the file into the open session; 308 means more is expected."""
+    put = urllib.request.Request(
+        upload_url,
+        data=data,
+        headers={
+            'Content-Type': content_type,
+            'Content-Range': content_range,
+            'Content-Length': str(len(data))
+        },
+        method='PUT'
+    )
+    try:
+        with urllib.request.urlopen(put, timeout=300) as res:
+            payload = json.loads(res.read().decode() or '{}')
+        return {'done': True, 'id': payload.get('id') or ''}
+    except urllib.error.HTTPError as e:
+        if e.code == 308:
+            return {'done': False}
+        raise
+
+
+def drive_error_message(error):
+    try:
+        return json.loads(error.read().decode())['error']['message'] or 'Google Drive upload failed'
+    except Exception:
+        return 'Google Drive upload failed'
+
+
+def drive_start_session(content_type, filename, size):
+    """A resumable session the browser can PUT the file to itself.
+
+    A phone's photo or clip then never reaches this server, whose request body is
+    capped, so a file under the app's 100 MB limit uploads at any size.
+    """
     token = drive_access_token()
     if not token:
         raise RuntimeError('Google Drive is not connected')
     name = safe_filename(filename, content_type)
+    headers = {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': content_type
+    }
+    if size > 0:
+        headers['X-Upload-Content-Length'] = str(size)
     start = urllib.request.Request(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
         data=json.dumps({'name': name, 'mimeType': content_type}).encode(),
-        headers={
-            'Authorization': 'Bearer ' + token,
-            'Content-Type': 'application/json; charset=UTF-8',
-            'X-Upload-Content-Type': content_type,
-            'X-Upload-Content-Length': str(len(data))
-        },
+        headers=headers,
         method='POST'
     )
     with urllib.request.urlopen(start, timeout=60) as res:
         upload_url = res.headers.get('Location')
     if not upload_url:
         raise RuntimeError('Google Drive did not accept the upload')
-    put = urllib.request.Request(
-        upload_url,
-        data=data,
-        headers={'Content-Type': content_type, 'Content-Length': str(len(data))},
-        method='PUT'
-    )
-    with urllib.request.urlopen(put, timeout=600) as res:
-        file_id = json.loads(res.read().decode()).get('id')
-    if not file_id:
-        raise RuntimeError('Google Drive did not return the file')
-    # Anyone with the link can open it, so a post keeps showing its media
+    return upload_url
+
+
+def drive_share(file_id):
+    """Anyone with the link can open it, so a post keeps showing its media."""
+    token = drive_access_token()
+    if not token:
+        return
     try:
         share = urllib.request.Request(
             'https://www.googleapis.com/drive/v3/files/%s/permissions' % file_id,
@@ -225,6 +262,22 @@ def drive_upload(data, content_type, filename):
         urllib.request.urlopen(share, timeout=30).read()
     except Exception:
         pass
+
+
+def drive_upload(data, content_type, filename):
+    """Resumable upload into the connected Drive, then share it by link."""
+    upload_url = drive_start_session(content_type, filename, len(data))
+    put = urllib.request.Request(
+        upload_url,
+        data=data,
+        headers={'Content-Type': content_type, 'Content-Length': str(len(data))},
+        method='PUT'
+    )
+    with urllib.request.urlopen(put, timeout=600) as res:
+        file_id = json.loads(res.read().decode()).get('id')
+    if not file_id:
+        raise RuntimeError('Google Drive did not return the file')
+    drive_share(file_id)
     return drive_public_url(file_id, content_type)
 
 
@@ -331,6 +384,72 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         })
         return self.redirect('/?drive=connected#/Admin')
 
+    def read_json_body(self, limit=64 * 1024):
+        length = int(self.headers.get('Content-Length') or 0)
+        if length <= 0 or length > limit:
+            return None
+        try:
+            return json.loads(self.rfile.read(length).decode() or '{}')
+        except Exception:
+            return None
+
+    def drive_session_request(self):
+        """Hands the browser a resumable session, so the file skips this server."""
+        # The body is read before answering, or the unread bytes would be parsed
+        # as the next request on a kept-alive connection
+        body = self.read_json_body()
+        if body is None:
+            return self.send_json(400, {'error': 'Bad request'})
+        if not google_oauth_settings() or not drive_state().get('refresh_token'):
+            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        content_type = str(body.get('contentType') or 'image/jpeg')
+        try:
+            upload_url = drive_start_session(
+                content_type, str(body.get('name') or ''), int(body.get('size') or 0)
+            )
+        except urllib.error.HTTPError as e:
+            return self.send_json(502, {'error': drive_error_message(e)})
+        except Exception as e:
+            return self.send_json(502, {'error': str(e)})
+        return self.send_json(200, {'uploadUrl': upload_url})
+
+    def drive_chunk_request(self):
+        """One piece of a file on its way into Drive, so no single request is huge."""
+        upload_url = self.headers.get('X-Upload-Url') or ''
+        content_range = self.headers.get('X-Upload-Range') or ''
+        length = int(self.headers.get('Content-Length') or 0)
+        if not DRIVE_SESSION_RE.match(upload_url) or not DRIVE_RANGE_RE.match(content_range):
+            return self.send_json(400, {'error': 'Bad request'})
+        if length <= 0 or length > MAX_CHUNK_BYTES:
+            return self.send_json(413, {'error': 'That piece is too large'})
+        data = self.rfile.read(length)
+        if not google_oauth_settings() or not drive_state().get('refresh_token'):
+            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        try:
+            result = drive_send_chunk(
+                upload_url, data, self.headers.get('Content-Type') or 'application/octet-stream',
+                content_range
+            )
+        except urllib.error.HTTPError as e:
+            return self.send_json(502, {'error': drive_error_message(e)})
+        except Exception as e:
+            return self.send_json(502, {'error': str(e)})
+        return self.send_json(200, result)
+
+    def drive_finish_request(self):
+        """Shares the file the browser just put into Drive, and returns its address."""
+        body = self.read_json_body()
+        if body is None:
+            return self.send_json(400, {'error': 'Bad request'})
+        if not google_oauth_settings() or not drive_state().get('refresh_token'):
+            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        file_id = str(body.get('id') or '')
+        if not re.match(r'^[A-Za-z0-9_-]+$', file_id):
+            return self.send_json(400, {'error': 'Unknown file'})
+        content_type = str(body.get('contentType') or 'image/jpeg')
+        drive_share(file_id)
+        return self.send_json(200, {'url': drive_public_url(file_id, content_type)})
+
     def drive_upload_request(self):
         if not google_oauth_settings() or not drive_state().get('refresh_token'):
             return self.send_json(501, {'error': 'Google Drive is not connected'})
@@ -343,12 +462,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             url = drive_upload(data, content_type, self.headers.get('X-File-Name') or '')
         except urllib.error.HTTPError as e:
-            message = 'Google Drive upload failed'
-            try:
-                message = json.loads(e.read().decode())['error']['message'] or message
-            except Exception:
-                pass
-            return self.send_json(502, {'error': message})
+            return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:
             return self.send_json(502, {'error': str(e)})
         return self.send_json(200, {'url': url})
@@ -507,6 +621,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split('?')[0]
+        if path == '/api/drive/session':
+            return self.drive_session_request()
+        if path == '/api/drive/chunk':
+            return self.drive_chunk_request()
+        if path == '/api/drive/finish':
+            return self.drive_finish_request()
         if path == '/api/drive/upload':
             return self.drive_upload_request()
         if path == '/api/drive/disconnect':
