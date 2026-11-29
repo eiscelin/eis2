@@ -98,6 +98,15 @@ GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 DRIVE_STATE_PATH = os.environ.get('DRIVE_STATE_PATH') or '/data/google-drive.json'
 DRIVE_MEDIA_PATH = re.compile(r'^/api/drive/media/([A-Za-z0-9_-]+)$')
 
+
+def configured_app_url():
+    """The fixed public address, e.g. https://meday.vercel.app (PUBLIC_APP_URL).
+
+    Set it on a deployment whose host changes, so Google's registered callback
+    stays the same address instead of following the deployment host.
+    """
+    return (os.environ.get('PUBLIC_APP_URL') or '').strip().rstrip('/')
+
 # Short-lived OAuth attempts, so a stale callback link cannot be replayed
 _drive_states = {}
 
@@ -459,6 +468,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         suffix = os.environ.get('BASE44_PUBLIC_HOST_SUFFIX', '')
         if suffix:
             return 'https://3000-' + suffix
+        return configured_app_url() or self.request_origin()
+
+    def request_origin(self):
+        """The address this request actually arrived on."""
         proto = self.headers.get('X-Forwarded-Proto') or 'https'
         host = self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or 'localhost'
         return proto + '://' + host
@@ -488,6 +501,19 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         settings = google_oauth_settings()
         if not settings:
             return self.redirect('/?drive=missing#/Admin')
+        # Begin on the fixed address Google sends the browser back to, so the
+        # callback finds the state this server recorded. `canonical` stops a
+        # proxy that rewrites the host from bouncing forever. The Base44
+        # preview already serves its public address, so it never hops.
+        app_url = configured_app_url()
+        asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if (
+            app_url
+            and not os.environ.get('BASE44_PUBLIC_HOST_SUFFIX')
+            and app_url != self.request_origin()
+            and 'canonical' not in asked
+        ):
+            return self.redirect(app_url + '/oauth/google/start?canonical=1')
         state = uuid.uuid4().hex
         now = time.time()
         for key, started in list(_drive_states.items()):

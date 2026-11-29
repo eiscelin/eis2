@@ -1,11 +1,27 @@
 // Sends the admin to Google to approve Drive access.
 import { randomUUID } from 'crypto';
-import { settings, canStore, redirectUri, SCOPE, AUTH_ENDPOINT } from '../../_drive.js';
+import {
+  settings,
+  canStore,
+  redirectUri,
+  publicOrigin,
+  needsCanonicalHop,
+  SCOPE,
+  AUTH_ENDPOINT
+} from '../../_drive.js';
 
 export default function handler(req, res) {
   const cfg = settings();
   if (!cfg || !canStore()) {
     res.redirect(302, '/?drive=missing#/Admin');
+    return;
+  }
+  // Start on the address Google sends the browser back to, so the callback
+  // finds the state cookie. `canonical` stops a proxy that rewrites the host
+  // from bouncing forever.
+  const here = new URL(req.url, 'http://localhost');
+  if (needsCanonicalHop(req) && !here.searchParams.has('canonical')) {
+    res.redirect(302, publicOrigin(req) + '/oauth/google/start?canonical=1');
     return;
   }
   const state = randomUUID().replace(/-/g, '');

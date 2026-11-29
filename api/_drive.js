@@ -20,10 +20,28 @@ export function canStore() {
   return Boolean((process.env.SUPABASE_URL || '') && (process.env.SUPABASE_SERVICE_ROLE_KEY || ''));
 }
 
-export function publicOrigin(req) {
+// The fixed address the app lives at, e.g. https://meday.vercel.app. Setting
+// PUBLIC_APP_URL keeps Google's registered callback the same for every deploy,
+// instead of following whatever preview host the browser happens to use.
+function configuredAppUrl() {
+  return (process.env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '');
+}
+
+export function requestOrigin(req) {
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost';
   const proto = req.headers['x-forwarded-proto'] || 'https';
   return proto + '://' + host;
+}
+
+export function publicOrigin(req) {
+  return configuredAppUrl() || requestOrigin(req);
+}
+
+// True when sign-in has to begin on the fixed address, because Google will send
+// the browser back there and the browser only has its proof-cookie there.
+export function needsCanonicalHop(req) {
+  const fixed = configuredAppUrl();
+  return Boolean(fixed) && fixed !== requestOrigin(req);
 }
 
 // Must match the address the browser sees, or Google refuses the callback.

@@ -48,6 +48,16 @@ through Drive's own thumbnail (`sz=w<width>`). Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.
 
+### Drive sign-in callback
+The callback is `<origin>/oauth/google/callback`. On a host that changes per
+release (Vercel preview URLs) set `PUBLIC_APP_URL` to the one fixed address, e.g.
+`https://meday.vercel.app`: that exact callback is then the only one to register
+in Google Cloud Console, and it stops changing. Unset, the address the browser
+used is the callback — what the Base44 preview needs, so the preview keeps its
+own callback. Sign-in first hops to the fixed address, so the browser arrives at
+the callback with the state cookie that proves it started there.
+Vercel also needs `SUPABASE_SERVICE_ROLE_KEY`, or the connection cannot be saved.
+
 ## Notes
 - No build step, no dependencies, no secrets required.
 - `index.html` is bind-mounted into the nginx container, so edits appear on reload (call `reload_preview` after edits since there is no live-reload dev server).
