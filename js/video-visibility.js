@@ -1,6 +1,7 @@
 // Only a clip that is completely on screen plays. A video that scrolls out of
 // view stops by itself, and a muted clip starts again when it is fully back, so
-// a phone never decodes a video the member cannot see
+// a phone never decodes a video the member cannot see. A profile cover is the
+// exception: it is the page's own backdrop and keeps running off screen.
 window.VideoVisibility = (function () {
   if (!('IntersectionObserver' in window)) return { watch() {}, scan() {} };
 
@@ -11,6 +12,13 @@ window.VideoVisibility = (function () {
   // Ad clips keep their own timing: one stopped mid-way would never end
   function isAd(video) {
     return !!video.closest('.fb-ad') || !!video.closest('.fb-cover-ad');
+  }
+
+  // A cover clip is the page's backdrop, not a clip in the feed: it keeps
+  // playing wherever the member has scrolled to and is still running when the
+  // cover comes back into view
+  function isCover(video) {
+    return !!video.closest('.fb-cover');
   }
 
   function pauseQuietly(video) {
@@ -60,7 +68,7 @@ window.VideoVisibility = (function () {
   }, { threshold: [0, 0.25, 0.5, 0.75, 0.9, 1] });
 
   function watch(video) {
-    if (!video || video.tagName !== 'VIDEO' || isAd(video) || watched.has(video)) return;
+    if (!video || video.tagName !== 'VIDEO' || isAd(video) || isCover(video) || watched.has(video)) return;
     watched.add(video);
     observer.observe(video);
   }
@@ -91,7 +99,7 @@ window.VideoVisibility = (function () {
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) return;
     document.querySelectorAll('video').forEach(video => {
-      if (video.paused || isAd(video)) return;
+      if (video.paused || isAd(video) || isCover(video)) return;
       auto.add(video);
       pauseQuietly(video);
     });
@@ -103,7 +111,7 @@ window.VideoVisibility = (function () {
     const video = event.target;
     if (!video || video.tagName !== 'VIDEO') return;
     syncCards(video);
-    if (isAd(video)) return;
+    if (isAd(video) || isCover(video)) return;
     const box = video.getBoundingClientRect();
     if (box.bottom <= 0 || box.top >= (window.innerHeight || 0)) {
       auto.add(video);
