@@ -1,6 +1,9 @@
 {
   "buildCommand": "exit 0",
   "outputDirectory": ".",
+  "functions": {
+    "api/drive/upload/chunk.js": { "maxDuration": 60 }
+  },
   "rewrites": [
     { "source": "/config.js", "destination": "/api/config" },
     { "source": "/oauth/google/start", "destination": "/api/oauth/google/start" },

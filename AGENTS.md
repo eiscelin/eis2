@@ -50,11 +50,15 @@ nothing new is ever uploaded there.
 
 On Vercel a serverless function cannot carry a 99 MB body, so
 `/api/drive/upload/start` (`api/drive/upload/start.js`) opens the resumable
-session and hands the browser Drive's own upload address; `js/gdrive.js`
-(`driveDirectUpload`) then sends the file straight to Google in 8 MB steps and
-calls `/api/drive/upload/finish` to share it. The sandbox server keeps its own
-proxy protocol (`/start`, `/chunk`, `/finish`), which the same client uses when
-`start` answers with an id instead of an address.
+session and hands the browser Drive's upload address; `js/gdrive.js`
+(`driveSessionUpload`) then sends the file 4 MB at a time to
+`/api/drive/upload/chunk`, which passes each chunk on to that session, and
+calls `/api/drive/upload/finish` to share it. Google refuses an upload straight
+from the page (a browser PUT to its upload address fails at the network level),
+so the bytes must pass through the app; that path is one chunk in flight, since
+Drive takes them in order. The sandbox server keeps its own proxy protocol
+(`/start`, `/chunk`, `/finish`), which the same client uses when `start` answers
+with an id instead of an address.
 
 ### Drive sign-in callback
 The callback is `<origin>/oauth/google/callback`. On a host that changes per

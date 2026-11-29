@@ -53,77 +53,59 @@ async function sendChunk(id, body, at, end, total) {
   throw lastError;
 }
 
-// ---- Straight to Drive ---------------------------------------------------
-// A deployment that hands over Drive's own session address (Vercel) uploads
-// from the browser: a serverless function's small request limit never applies,
-// and the bytes cross the network once instead of twice.
-const DRIVE_CHUNK = 8 * 1024 * 1024;
-
-// How much Drive already holds, read from the Range it answers a chunk with
-function driveHeld(res) {
-  const range = /range:\s*bytes=0-(\d+)/i.exec(res.headers || '');
-  return range ? Number(range[1]) + 1 : 0;
-}
-
-// Ask Drive how far it got, so a dropped connection resumes instead of resending
-async function driveOffset(uploadUrl, total) {
-  try {
-    const res = await uploadRequest({
-      url: uploadUrl,
-      method: 'PUT',
-      headers: { 'Content-Range': 'bytes */' + total },
-      body: null
-    });
-    return driveHeld(res);
-  } catch {
-    return 0;
-  }
-}
-
-async function driveDirectUpload(blob, uploadUrl, onProgress) {
+// ---- A deployment that opens the session itself (Vercel) -----------------
+// Google refuses an upload straight from the page, so the session address the
+// browser was handed comes back with each chunk and the bytes pass through the
+// app, 4 MB at a time — a serverless function cannot take a 99 MB body. Drive
+// wants the chunks in order, one after the other.
+async function driveSessionUpload(blob, uploadUrl, onProgress) {
   const total = blob.size;
   const type = blob.type || 'application/octet-stream';
   let sent = 0;
   let misses = 0;
-  while (sent < total) {
-    const end = Math.min(sent + DRIVE_CHUNK, total) - 1;
-    let res = null;
-    try {
-      res = await uploadRequest({
-        url: uploadUrl,
-        method: 'PUT',
-        headers: {
-          'Content-Type': type,
-          'Content-Range': 'bytes ' + sent + '-' + end + '/' + total
-        },
-        body: blob.slice(sent, end + 1)
-      });
-    } catch (err) {
-      if (++misses > UPLOAD_TRIES) throw err;
-      sent = Math.max(sent, await driveOffset(uploadUrl, total));
-      continue;
-    }
-    // Drive answers 308 while the file is still incomplete
-    if (res.status === 308) {
-      const held = driveHeld(res);
-      sent = held > sent ? held : end + 1;
+  try {
+    while (sent < total) {
+      const end = Math.min(sent + UPLOAD_CHUNK, total) - 1;
+      let res = null;
+      try {
+        res = await uploadRequest({
+          url: '/api/drive/upload/chunk',
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Drive-Upload': uploadUrl,
+            'Content-Range': 'bytes ' + sent + '-' + end + '/' + total
+          },
+          body: blob.slice(sent, end + 1)
+        });
+      } catch (err) {
+        // The connection dropped: the same range goes again, and the server
+        // answers from what Drive really holds
+        if (++misses > UPLOAD_TRIES) throw err;
+        continue;
+      }
+      const data = uploadReply(res);
+      if (!res.ok) throw new Error(data.error || 'Google Drive upload failed');
+      // The last chunk finishes the file on Drive
+      if (data.fileId) {
+        if (onProgress && total) onProgress(1);
+        const finish = await uploadCall(
+          '/api/drive/upload/finish?id=' + encodeURIComponent(data.fileId) +
+            '&type=' + encodeURIComponent(type),
+          {}
+        );
+        if (!finish.ok || !finish.data.url) throw new Error(finish.data.error || 'Google Drive upload failed');
+        return finish.data.url;
+      }
+      sent = data.received > sent ? data.received : end + 1;
       misses = 0;
       if (onProgress && total) onProgress(Math.min(sent, total) / total);
-      continue;
     }
-    if (!res.ok) throw new Error(uploadReply(res).error || 'Google Drive upload failed');
-    const file = uploadReply(res);
-    if (!file.id) throw new Error('Google Drive did not return the file');
-    if (onProgress && total) onProgress(1);
-    const finish = await uploadCall(
-      '/api/drive/upload/finish?id=' + encodeURIComponent(file.id) +
-        '&type=' + encodeURIComponent(type),
-      {}
-    );
-    if (!finish.ok || !finish.data.url) throw new Error(finish.data.error || 'Google Drive upload failed');
-    return finish.data.url;
+    throw new Error('Google Drive upload failed');
+  } catch (err) {
+    uploadCall('/api/drive/upload/abort', { 'X-Drive-Upload': uploadUrl }, '').catch(() => {});
+    throw err;
   }
-  throw new Error('Google Drive upload failed');
 }
 
 async function gdriveUpload(blob, onProgress) {
@@ -135,7 +117,7 @@ async function gdriveUpload(blob, onProgress) {
   });
   if (start.status === 404 || start.status === 501) return '';
   if (!start.ok) throw new Error(start.data.error || 'Google Drive upload failed');
-  if (start.data.uploadUrl) return driveDirectUpload(blob, start.data.uploadUrl, onProgress);
+  if (start.data.uploadUrl) return driveSessionUpload(blob, start.data.uploadUrl, onProgress);
   if (!start.data.id) throw new Error(start.data.error || 'Google Drive upload failed');
 
   const id = start.data.id;

@@ -193,6 +193,43 @@ export async function createUploadSession(contentType, filename, size) {
   return { uploadUrl };
 }
 
+// Only a Drive session this app opened may be forwarded to.
+export function isDriveSession(url) {
+  return /^https:\/\/www\.googleapis\.com\/upload\/drive\/v3\/files\?/.test(url || '');
+}
+
+// Hands one chunk of the file to the Drive session the browser was given.
+// Google refuses an upload straight from the page, so the bytes come through
+// here; Drive answers 308 until the last chunk, then the finished file.
+export async function forwardChunk(session, body, contentRange) {
+  const res = await fetch(session, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/octet-stream', 'Content-Range': contentRange },
+    body
+  });
+  if (res.status === 200 || res.status === 201) {
+    const file = await res.json().catch(() => ({}));
+    return { done: true, fileId: file.id || '' };
+  }
+  if (res.status === 308) {
+    const range = /bytes=0-(\d+)/.exec(res.headers.get('range') || '');
+    return { done: false, received: range ? Number(range[1]) + 1 : null };
+  }
+  const data = await res.json().catch(() => ({}));
+  throw new Error((data.error && data.error.message) || 'Google Drive upload failed');
+}
+
+// Gives up on a session that will not finish, so its bytes stop counting.
+export async function cancelSession(session) {
+  const token = await accessToken();
+  if (!token) return;
+  try {
+    await fetch(session, { method: 'DELETE', headers: { Authorization: 'Bearer ' + token } });
+  } catch {
+    /* a session left to expire is harmless */
+  }
+}
+
 // Shares the uploaded file by link, so a post keeps showing its picture, and
 // answers where the app should show it.
 export async function publishUpload(fileId, contentType) {
