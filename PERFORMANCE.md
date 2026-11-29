@@ -15,21 +15,23 @@ every push to `main`, and fails the build when a rule breaks.
 
 ## The rules
 
-1. **`device-profile.js` and `video-visibility.js` stay loaded.** The first marks
-   a weak device (few cores, little memory, slow or data-saving connection) with
-   `.fb-lite`; the second stops a clip the member cannot see.
-2. **Every backdrop blur uses `var(--fb-glass-blur)`.** The lite override sets
-   that token to `none`, so a hard-coded blur would keep costing a weak GPU
-   frames that the rest of the app gave up.
-3. **Feed videos do not autoplay or buffer ahead.** A post clip is
+1. **`video-visibility.js` stays loaded.** It stops a clip the member cannot see.
+2. **No device-capability tuning.** Nothing reads `deviceMemory`,
+   `hardwareConcurrency`, `connection` or `saveData`, and there is no `.fb-lite`
+   shell: a budget Android gets the same blur, the same photo and clip sizes and
+   the same behaviour as a desktop. Speed comes from the rules below — the work
+   the app does — never from handing a device a weaker copy of it.
+3. **Every backdrop blur uses a `--fb-blur` token.** One value tunes the glass
+   everywhere; a hard-coded radius would ignore it.
+4. **Feed videos do not autoplay or buffer ahead.** A post clip is
    `preload="none"` and waits for the member; list screens preload metadata at
    most.
-4. **One reaction clip decodes at a time.** A second reaction turns instead of
+5. **One reaction clip decodes at a time.** A second reaction turns instead of
    playing, so scrolling a busy post does not spawn parallel decoders.
-5. **Cards drop their frosted blur while a video plays** (`.fb-card-live`), so
+6. **Cards drop their frosted blur while a video plays** (`.fb-card-live`), so
    the backdrop is not re-blurred for every frame.
-6. **The total weight of `css/` and `js/` stays under the budget** in
-   `scripts/perf-guard.py` (~800 KB raw today, about 725 KB in use).
+7. **The total weight of `css/` and `js/` stays under the budget** in
+   `scripts/perf-guard.py` (~800 KB raw today, about 765 KB in use).
 
 ## If a rule must change
 

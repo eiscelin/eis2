@@ -123,14 +123,12 @@ function fbImageUrl(url, width) {
   // A photo kept in Google Drive is asked for as a thumbnail of the slot's
   // width, so the feed never pulls the full-size original
   const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
-  if (drive) {
-    const w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
-    return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (w || 1200);
-  }
+  if (drive) return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (width || 1200);
   if (!width || !/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(src)) return src;
   if (/\/image\/upload\/[^/]*(f_auto|q_auto|w_\d)/.test(src)) return src;
-  // A lite device is handed a smaller picture for the same slot
-  let w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+  // Every device gets the same picture: the size the slot shows, never a smaller
+  // one because of what the device says about its memory or connection
+  let w = width;
   // A phone draws every slot in a narrow column, so a 960px copy is already
   // sharp there and arrives far sooner over mobile data
   if (w && window.innerWidth < 700) w = Math.min(w, 960);
@@ -149,7 +147,7 @@ function fbVideoUrl(url, width) {
   if (drive) return 'https://drive.usercontent.google.com/download?id=' + drive[1] + '&export=download&confirm=t';
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
-  let w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
+  let w = width;
   // A phone plays a clip in a narrow column: 720px starts playing a whole lot
   // sooner than the wide desktop copy
   if (w && window.innerWidth < 700) w = Math.min(w, 720);
@@ -189,7 +187,7 @@ function fbVideoPoster(url, width) {
   if (!match) return '';
   const name = match[2].replace(/\.[a-z0-9]+$/i, '') + '.jpg';
   const w = width || 720;
-  return match[1] + 'so_0,w_' + (window.DeviceProfile ? DeviceProfile.videoWidth(w) : w) + ',q_auto/' + name;
+  return match[1] + 'so_0,w_' + w + ',q_auto/' + name;
 }
 
 // Loads a page script the first time that page is opened, so members who never

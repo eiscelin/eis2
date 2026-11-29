@@ -8,31 +8,32 @@ docker compose -f docker-compose.base44.yml up -d
 ```
 The web entry point is served on host port 3000.
 
-## Device-adaptive layer — one paint detail only
-`js/device-profile.js` loads before the first paint, reads `hardwareConcurrency`,
-`deviceMemory` and `connection` (`effectiveType` 2g/3g, `saveData`), and marks a weak
-phone with `fb-lite` on `<html>`. The ONLY thing that changes with the device is the
-live glass blur: `css/facebook.css` turns `--fb-glass-blur` off and removes
-`backdrop-filter` from every element under `html.fb-lite`.
+## Same app on every device
+Nothing is turned down or switched off because of what a device reports about itself:
+no `hardwareConcurrency`, `deviceMemory`, `connection` or `saveData` reading, no
+`fb-lite` class, and no smaller photo or clip on a cheap phone. The glass blur, the
+picture and clip sizes (`fbImageUrl` / `fbVideoUrl` / `fbVideoPoster` in
+`js/pages/shared.js`) and every behaviour are identical on a budget Android and on a
+desktop. `scripts/perf-guard.py` fails the build if such a probe comes back.
 
-On a weak phone the media is also asked for smaller, the same standard as the ads
-branch: `DeviceProfile.imageWidth` caps a photo at 640px and `videoWidth` caps a clip
-at 720px, applied in `fbImageUrl` / `fbVideoUrl` / `fbVideoPoster`
-(`js/pages/shared.js`) — including the Drive thumbnail width. A strong device keeps
-the full slot width. Reaction clips stay at 160px and reaction faces at 96px in
-`js/reactions.js`: they are drawn in a tiny slot, and a big clip there is what makes
-a feed crawl on a phone.
-
-Two behaviours key on what is on screen or whether the tab is visible, never on the
-device:
+Speed comes from the work the app does, on every device:
 - `reactionCardWatched` in `js/posts.js` gives no reaction/rotor turn to a card a
   screen or more away, or in a hidden tab;
 - `js/video-visibility.js` plays only a clip that is on screen, and stops non-ad clips
-  when the tab is hidden.
+  when the tab is hidden;
+- a clip plays from Google's own address and a card shows a poster, so nothing is
+  downloaded just to look at a card;
+- reaction clips stay at 160px and reaction faces at 96px in `js/reactions.js`: that
+  is the size of the tiny slot, not of the device.
 
-Verify a weak phone by re-running `/js/device-profile.js` with the navigator stubbed
-(2 GB, 2 cores): `fb-lite` is added, `fbImageUrl(url, 1200)` still asks for 1200 and
-`fbVideoUrl(url, 960)` still for 960, and no element keeps a `backdrop-filter`.
+Media is sized by the slot it fills, never by the device: `fbImageUrl` / `fbVideoUrl`
+hand back the width the caller asks for, and a phone's narrow column gets the 960px
+photo / 720px clip only because that is all the column shows.
+
+Verify by loading the app with the navigator stubbed (2 GB, 2 cores, `effectiveType`
+`2g`) in the preview browser: no `fb-lite` class appears on `<html>`,
+`fbImageUrl(url, 1200)` still asks for 1200, `fbVideoUrl(url, 960)` still asks for
+960, and the glass elements keep their `backdrop-filter`.
 
 ## Storage — Google Drive, Cloudinary only as a fallback
 `js/upload.js` (`uploadMedia`) is the one entry point: every photo, video and

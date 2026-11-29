@@ -34,31 +34,35 @@ def check(ok, message):
         errors.append(message)
 
 
-# 1. The two modules the performance rules depend on must stay loaded.
+# 1. The module the on-screen playback rules depend on must stay loaded.
 index = read("index.html")
-check("/js/device-profile.js" in index,
-      "index.html: device-profile.js must stay loaded — it is what marks a weak device")
 check("/js/video-visibility.js" in index,
       "index.html: video-visibility.js must stay loaded — it pauses clips that scroll out of view")
 
-# 2. Every backdrop blur must come from a token that the lite override sets to
-#    none, so a weak device really ends up with no blur at all.
-css = read("css/facebook.css")
-lite_block = re.search(r"html\.fb-lite\s*\{([^}]*)\}", css)
-lite = lite_block.group(1) if lite_block else ""
-check(bool(lite_block), "css/facebook.css: the html.fb-lite override block is gone")
+# 2. No device is handed a weaker copy of the app. What a phone reports about its
+#    memory, cores or connection is never a reason to shrink a photo or a clip,
+#    drop an effect or change a behaviour: every device gets the same app, and it
+#    stays fast through the work the rules below describe.
+device_probes = ("deviceMemory", "hardwareConcurrency", "effectiveType",
+                 "saveData", "fb-lite")
+for rel in ["index.html", "css/facebook.css", *sorted(
+        str(path.relative_to(ROOT)) for path in (ROOT / "js").rglob("*.js"))]:
+    body = read(rel)
+    for probe in device_probes:
+        check(probe not in body,
+              f"{rel}: {probe} is a device-capability probe — the app must look and behave "
+              "the same on every device, so it may not tune itself down")
 
+# 3. Every backdrop blur comes from a shared token, so the glass reads the same
+#    everywhere and one value tunes it.
+css = read("css/facebook.css")
 blur_values = [v.strip() for v in re.findall(r"backdrop-filter:\s*([^;]+);", css)]
 stray = [v for v in blur_values if v != "none" and not re.fullmatch(r"var\(--[\w-]+\)", v)]
 check(not stray,
       "css/facebook.css: backdrop-filter must use a --fb-blur token, never a raw radius "
-      f"(found {', '.join(sorted(set(stray)))}) so weak devices can turn it off")
+      f"(found {', '.join(sorted(set(stray)))})")
 
-for token in sorted({v[6:-1] for v in blur_values if v.startswith("var(--")}):
-    check(bool(re.search(rf"{re.escape(token)}\s*:\s*none", lite)),
-          f"css/facebook.css: html.fb-lite must set {token}: none")
-
-# 3. A video inside the feed waits for the member to play it: no autoplay and
+# 4. A video inside the feed waits for the member to play it: no autoplay and
 #    no eager buffering.
 posts = read("js/posts.js")
 media_video = [line for line in posts.splitlines()
@@ -70,24 +74,24 @@ for line in media_video:
     check("autoplay" not in line,
           "js/posts.js: feed post videos must not autoplay")
 
-# 4. List screens may only preload metadata, so scrolling a feed never pulls
+# 5. List screens may only preload metadata, so scrolling a feed never pulls
 #    whole clips down on a phone.
 for rel in ("js/posts.js", "js/reactions.js", "js/pages/gallery.js", "js/pages/feed.js",
             "js/pages/profile.js", "js/pages/user-profile.js", "js/pages/my-ads.js"):
     check('preload="auto"' not in read(rel),
           f'{rel}: a list screen must not use preload="auto" (metadata at most)')
 
-# 5. Only one reaction clip may decode at a time.
+# 6. Only one reaction clip may decode at a time.
 check("rxPlayingHolder" in posts,
       "js/posts.js: keep the one-reaction-clip-at-a-time rule (rxPlayingHolder)")
 
-# 6. Cards still give up their frosted blur while a video runs.
+# 7. Cards still give up their frosted blur while a video runs.
 check("fb-card-live" in read("js/video-visibility.js"),
       "js/video-visibility.js: keep the fb-card-live toggle for playing videos")
 check("fb-card-live" in css,
       "css/facebook.css: keep the .fb-card-live rule that drops the blur while a video plays")
 
-# 7. A weight budget, so a merge cannot quietly double what a phone downloads.
+# 8. A weight budget, so a merge cannot quietly double what a phone downloads.
 assets = list((ROOT / "css").glob("*.css")) + list((ROOT / "js").rglob("*.js"))
 total = sum(f.stat().st_size for f in assets)
 check(total <= BUDGET_BYTES,
