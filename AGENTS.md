@@ -45,6 +45,17 @@ through Drive's own thumbnail (`sz=w<width>`). Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.
 
+### Connecting Drive from a preview sandbox
+Google only redirects the sign-in back to an address registered on the OAuth client,
+and every preview sandbox has its own host, so the exact value shown in Admin >
+Storage (`https://3000-<sandbox host>/oauth/google/callback`) has to be added to the
+client's Authorized redirect URIs before Connect Google Drive works. Until then Google
+shows "Error 400: redirect_uri_mismatch" and every upload answers 501 "Google Drive is
+not connected". The refresh token is kept at `DRIVE_STATE_PATH`
+(`/data/google-drive.json`, on the compose volume), so a connected account survives a
+container restart; a 400/401 from Google means the grant is dead, and the connection
+has to be made again.
+
 ## Notes
 - No build step, no dependencies, no secrets required.
 - `index.html` is bind-mounted into the nginx container, so edits appear on reload (call `reload_preview` after edits since there is no live-reload dev server).

@@ -171,6 +171,11 @@ def drive_access_token(force=False):
         cached.update(token='', refresh='', expires=0.0)
         if e.code in (400, 401):
             # Revoked or expired: forget the dead connection so the UI can offer a new one
+            try:
+                reason = e.read().decode()[:300]
+            except Exception:
+                reason = ''
+            print('Google Drive token refresh failed (%s): %s' % (e.code, reason), flush=True)
             clear_drive_state()
         raise
 

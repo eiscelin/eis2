@@ -1362,8 +1362,11 @@ var Pages = window.Pages || {};
       return;
     }
 
+    const redirectUri = status.redirectUri || location.origin + '/oauth/google/callback';
     target.innerHTML = `
       <p class="admin-hint">Sign in with the Google account whose storage you want to use. Only the files this app creates are visible to it.</p>
+      <p class="admin-hint">If Google answers with “Error 400: redirect_uri_mismatch”, add this authorized redirect URI to the OAuth client in Google Cloud Console first, then connect again:</p>
+      <p class="admin-hint"><code class="admin-redirect">${fbEscape(redirectUri)}</code></p>
       <div class="admin-me-actions">
         <a class="admin-approve" href="/oauth/google/start">Connect Google Drive</a>
       </div>`;
