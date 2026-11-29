@@ -23,7 +23,8 @@ every push to `main`, and fails the build when a rule breaks.
    frames that the rest of the app gave up.
 3. **Feed videos do not autoplay or buffer ahead.** A post clip is
    `preload="none"` and waits for the member; list screens preload metadata at
-   most.
+   most. A clip starts coming down on the finger that touches its play control
+   (`video-visibility.js`), never while the member is only scrolling.
 4. **One reaction clip decodes at a time.** A second reaction turns instead of
    playing, so scrolling a busy post does not spawn parallel decoders.
 5. **Cards drop their frosted blur while a video plays** (`.fb-card-live`), so

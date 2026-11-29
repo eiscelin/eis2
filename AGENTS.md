@@ -36,8 +36,11 @@ Verify a weak phone by re-running `/js/device-profile.js` with the navigator stu
 
 ## Storage — Google Drive only
 Every photo, video and chat file is stored in the owner's connected Google Drive:
-`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which posts it to
-`/api/drive/upload`. There is no Cloudinary or R2 path any more — no upload preset,
+`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which uploads it in
+4 MB chunks with three in flight (`/api/drive/upload/start`, `/chunk`, `/finish`).
+The server hands each chunk straight to Drive and answers only once Drive has
+committed it, so a 99 MB phone video costs a few MB of server memory and a dropped
+connection resumes from the last committed chunk instead of starting over. There is no Cloudinary or R2 path any more — no upload preset,
 no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
 connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
 connected". Media is served back through `/api/drive/media/<id>`; photos are shown

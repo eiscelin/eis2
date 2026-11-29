@@ -8,6 +8,7 @@ import mimetypes
 import email.utils
 import re
 import shutil
+import threading
 import time
 import urllib.request
 import urllib.parse
@@ -15,6 +16,17 @@ import urllib.error
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_VIDEO_BYTES = 100 * 1024 * 1024
+
+# A big phone video goes up in chunks: the browser keeps three in flight, so the
+# slow mobile uplink is never idle while the server hands the last chunk to
+# Drive, and a connection that drops carries on from what Drive really has
+# instead of sending the whole 99 MB again. Drive takes any chunk that is a
+# multiple of 256 KB, and the server only holds the chunks still on their way to
+# Google, so a 99 MB upload costs a few MB of memory instead of all of it.
+UPLOAD_CHUNK_ALIGN = 256 * 1024
+UPLOAD_SESSION_TTL = 2 * 60 * 60
+_upload_sessions = {}
+_upload_sessions_lock = threading.Lock()
 
 # The sandbox preview must always show the file being edited, so there the
 # browser revalidates every asset. Anywhere else (a plain server.py deployment)
@@ -183,8 +195,15 @@ def drive_public_url(file_id, content_type):
     return 'https://lh3.googleusercontent.com/d/' + file_id
 
 
-def drive_upload(data, content_type, filename):
-    """Resumable upload into the connected Drive, then share it by link."""
+def drive_error_message(error):
+    try:
+        return json.loads(error.read().decode())['error']['message'] or 'Google Drive upload failed'
+    except Exception:
+        return 'Google Drive upload failed'
+
+
+def drive_session_url(content_type, filename, size):
+    """Open a resumable upload in the connected Drive and return its session URL."""
     token = drive_access_token()
     if not token:
         raise RuntimeError('Google Drive is not connected')
@@ -196,7 +215,7 @@ def drive_upload(data, content_type, filename):
             'Authorization': 'Bearer ' + token,
             'Content-Type': 'application/json; charset=UTF-8',
             'X-Upload-Content-Type': content_type,
-            'X-Upload-Content-Length': str(len(data))
+            'X-Upload-Content-Length': str(size)
         },
         method='POST'
     )
@@ -204,17 +223,14 @@ def drive_upload(data, content_type, filename):
         upload_url = res.headers.get('Location')
     if not upload_url:
         raise RuntimeError('Google Drive did not accept the upload')
-    put = urllib.request.Request(
-        upload_url,
-        data=data,
-        headers={'Content-Type': content_type, 'Content-Length': str(len(data))},
-        method='PUT'
-    )
-    with urllib.request.urlopen(put, timeout=600) as res:
-        file_id = json.loads(res.read().decode()).get('id')
-    if not file_id:
-        raise RuntimeError('Google Drive did not return the file')
-    # Anyone with the link can open it, so a post keeps showing its media
+    return upload_url
+
+
+def share_drive_file(file_id):
+    """Anyone with the link can open it, so a post keeps showing its media."""
+    token = drive_access_token()
+    if not token:
+        return
     try:
         share = urllib.request.Request(
             'https://www.googleapis.com/drive/v3/files/%s/permissions' % file_id,
@@ -225,6 +241,167 @@ def drive_upload(data, content_type, filename):
         urllib.request.urlopen(share, timeout=30).read()
     except Exception:
         pass
+
+
+def _range_end(value):
+    match = re.match(r'bytes=(\d+)-(\d+)', value or '')
+    return int(match.group(2)) if match else -1
+
+
+class DriveUpload:
+    """One file on its way to Drive, chunk by chunk, in order.
+
+    The browser may have three chunks in flight at once, so they arrive out of
+    order. A single worker thread hands them to Drive in order, and a chunk's
+    request is answered only once Drive has really committed it — that is what
+    lets a dropped connection resume from the right place.
+    """
+
+    def __init__(self, url, total, content_type):
+        self.url = url
+        self.total = total
+        self.content_type = content_type
+        self.started = time.time()
+        self.forwarded = 0
+        self.pending = {}
+        self.result = None
+        self.error = None
+        self.cond = threading.Condition()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _put(self, offset, data):
+        """Send one block; returns (bytes Drive has, final JSON on the last one)."""
+        end = offset + len(data) - 1
+        request = urllib.request.Request(
+            self.url,
+            data=data,
+            method='PUT',
+            headers={
+                'Content-Type': self.content_type,
+                'Content-Length': str(len(data)),
+                'Content-Range': 'bytes %d-%d/%d' % (offset, end, self.total)
+            }
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=600) as res:
+                return end + 1, json.loads(res.read().decode() or '{}')
+        except urllib.error.HTTPError as e:
+            if e.code == 308:
+                # Accepted but not the last block: Range says how far it got
+                return _range_end(e.headers.get('Range')) + 1, None
+            if e.code >= 500 or e.code == 429:
+                raise IOError('Google Drive is busy')
+            raise RuntimeError(drive_error_message(e))
+
+    def _committed(self):
+        """How far Drive really has the file, asked after a connection dropped."""
+        request = urllib.request.Request(
+            self.url,
+            data=b'',
+            method='PUT',
+            headers={'Content-Range': 'bytes */%d' % self.total}
+        )
+        try:
+            urllib.request.urlopen(request, timeout=60).read()
+            return self.total
+        except urllib.error.HTTPError as e:
+            if e.code == 308:
+                return _range_end(e.headers.get('Range')) + 1
+            raise RuntimeError(drive_error_message(e))
+
+    def _forward(self, offset, data):
+        for attempt in range(3):
+            try:
+                return self._put(offset, data)
+            except RuntimeError:
+                raise
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(0.5 + attempt)
+                committed = self._committed()
+                if committed > offset:
+                    data = data[committed - offset:]
+                    offset = committed
+                if not data:
+                    return offset, None
+        raise RuntimeError('Google Drive upload failed')
+
+    def _run(self):
+        try:
+            while True:
+                with self.cond:
+                    while (not self.error and self.forwarded < self.total
+                           and self.forwarded not in self.pending):
+                        if time.time() - self.started > UPLOAD_SESSION_TTL:
+                            raise RuntimeError('the upload was abandoned')
+                        self.cond.wait(timeout=30)
+                    if self.error or self.forwarded >= self.total:
+                        return
+                    data = self.pending.pop(self.forwarded)
+                committed, result = self._forward(self.forwarded, data)
+                with self.cond:
+                    if committed > self.forwarded:
+                        self.forwarded = committed
+                    if result and result.get('id'):
+                        self.result = result
+                    self.cond.notify_all()
+        except Exception as e:
+            with self.cond:
+                self.error = str(e)
+                self.cond.notify_all()
+
+    def push(self, start, data):
+        """Take one chunk and wait until Drive has it."""
+        with self.cond:
+            if self.error:
+                raise RuntimeError(self.error)
+            if start < self.forwarded:
+                # A retried chunk Drive already has (or part of it) goes on from there
+                data = data[self.forwarded - start:]
+                start = self.forwarded
+            if not data:
+                return self.forwarded
+            end = start + len(data)
+            self.pending[start] = data
+            self.cond.notify_all()
+            deadline = time.time() + 600
+            while not self.error and self.forwarded < end:
+                left = deadline - time.time()
+                if left <= 0:
+                    raise RuntimeError('Google Drive did not take the upload in time')
+                self.cond.wait(timeout=min(left, 30))
+            if self.error:
+                raise RuntimeError(self.error)
+            return self.forwarded
+
+    def finish(self):
+        with self.cond:
+            deadline = time.time() + 900
+            while not self.error and not self.result:
+                left = deadline - time.time()
+                if left <= 0:
+                    raise RuntimeError('Google Drive did not finish the upload in time')
+                self.cond.wait(timeout=min(left, 30))
+            if self.error:
+                raise RuntimeError(self.error)
+            return self.result
+
+
+def drive_upload(data, content_type, filename):
+    """Resumable upload into the connected Drive, then share it by link."""
+    upload_url = drive_session_url(content_type, filename, len(data))
+    put = urllib.request.Request(
+        upload_url,
+        data=data,
+        headers={'Content-Type': content_type, 'Content-Length': str(len(data))},
+        method='PUT'
+    )
+    with urllib.request.urlopen(put, timeout=600) as res:
+        file_id = json.loads(res.read().decode()).get('id')
+    if not file_id:
+        raise RuntimeError('Google Drive did not return the file')
+    share_drive_file(file_id)
     return drive_public_url(file_id, content_type)
 
 
@@ -353,6 +530,94 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(502, {'error': str(e)})
         return self.send_json(200, {'url': url})
 
+    def upload_session_id(self):
+        query = urllib.parse.urlparse(self.path).query
+        return urllib.parse.parse_qs(query).get('id', [''])[0]
+
+    def drive_upload_start(self):
+        """Open a resumable upload so the browser can send the file in chunks."""
+        if not google_oauth_settings() or not drive_state().get('refresh_token'):
+            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        content_type = self.headers.get('Content-Type') or 'image/jpeg'
+        limit = MAX_VIDEO_BYTES if is_video(content_type) else MAX_UPLOAD_BYTES
+        try:
+            size = int(self.headers.get('X-File-Size') or 0)
+        except ValueError:
+            size = 0
+        if size <= 0 or size > limit:
+            return self.send_json(413, {'error': 'File must be smaller than %d MB' % (limit // (1024 * 1024))})
+        try:
+            upload_url = drive_session_url(content_type, self.headers.get('X-File-Name') or '', size)
+        except urllib.error.HTTPError as e:
+            return self.send_json(502, {'error': drive_error_message(e)})
+        except Exception as e:
+            return self.send_json(502, {'error': str(e)})
+        session_id = uuid.uuid4().hex
+        with _upload_sessions_lock:
+            cutoff = time.time() - UPLOAD_SESSION_TTL
+            for key, old in list(_upload_sessions.items()):
+                if old.started < cutoff:
+                    old.error = old.error or 'the upload was abandoned'
+                    del _upload_sessions[key]
+            _upload_sessions[session_id] = DriveUpload(upload_url, size, content_type)
+        return self.send_json(200, {'id': session_id, 'size': size})
+
+    def drive_upload_chunk(self):
+        """One chunk of the file; answers once Drive has committed it."""
+        # An answer given before the body is read leaves bytes in the pipe, so
+        # the connection is closed rather than reused for the next chunk
+        self.close_connection = True
+        with _upload_sessions_lock:
+            session = _upload_sessions.get(self.upload_session_id())
+        if not session:
+            return self.send_json(404, {'error': 'That upload has expired — please try again'})
+        match = re.match(r'bytes (\d+)-(\d+)/(\d+)', self.headers.get('Content-Range') or '')
+        if not match:
+            return self.send_json(400, {'error': 'A chunk needs a Content-Range'})
+        start, end, total = (int(match.group(i)) for i in (1, 2, 3))
+        if (total != session.total or end < start or end >= total
+                or start % UPLOAD_CHUNK_ALIGN):
+            return self.send_json(400, {'error': 'That chunk does not fit the upload'})
+        data = self.rfile.read(end - start + 1)
+        self.close_connection = len(data) != end - start + 1
+        if self.close_connection:
+            return self.send_json(400, {'error': 'The chunk did not arrive in full'})
+        try:
+            received = session.push(start, data)
+        except Exception as e:
+            return self.send_json(502, {'error': str(e)})
+        return self.send_json(200, {'received': received})
+
+    def drive_upload_finish(self):
+        session_id = self.upload_session_id()
+        with _upload_sessions_lock:
+            session = _upload_sessions.get(session_id)
+        if not session:
+            return self.send_json(404, {'error': 'That upload has expired — please try again'})
+        try:
+            result = session.finish()
+        except Exception as e:
+            with _upload_sessions_lock:
+                _upload_sessions.pop(session_id, None)
+            return self.send_json(502, {'error': str(e)})
+        with _upload_sessions_lock:
+            _upload_sessions.pop(session_id, None)
+        file_id = (result or {}).get('id')
+        if not file_id:
+            return self.send_json(502, {'error': 'Google Drive did not return the file'})
+        share_drive_file(file_id)
+        return self.send_json(200, {'url': drive_public_url(file_id, session.content_type)})
+
+    def drive_upload_abort(self):
+        session_id = self.upload_session_id()
+        with _upload_sessions_lock:
+            session = _upload_sessions.pop(session_id, None)
+        if session:
+            with session.cond:
+                session.error = session.error or 'the upload was cancelled'
+                session.cond.notify_all()
+        return self.send_json(200, {'ok': True})
+
     def drive_disconnect(self):
         token = drive_state().get('refresh_token')
         if token:
@@ -407,7 +672,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if value:
                     self.send_header(name, value)
             self.send_header('Accept-Ranges', 'bytes')
-            self.send_header('Cache-Control', 'public, max-age=3600')
+            # A Drive file never changes, so a clip a member has already watched
+            # replays from the phone's own cache instead of coming down again
+            self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
             self.end_headers()
             if self.command == 'HEAD':
                 return
@@ -509,8 +776,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         path = self.path.split('?')[0]
         if path == '/api/drive/upload':
             return self.drive_upload_request()
+        if path == '/api/drive/upload/start':
+            return self.drive_upload_start()
+        if path == '/api/drive/upload/finish':
+            return self.drive_upload_finish()
+        if path == '/api/drive/upload/abort':
+            return self.drive_upload_abort()
         if path == '/api/drive/disconnect':
             return self.drive_disconnect()
+        return self.send_error(404)
+
+    def do_PUT(self):
+        path = self.path.split('?')[0]
+        if path == '/api/drive/upload/chunk':
+            return self.drive_upload_chunk()
         return self.send_error(404)
 
     def do_HEAD(self):

@@ -97,6 +97,19 @@ window.VideoVisibility = (function () {
     });
   });
 
+  // A feed clip waits for the member, but the finger on the play control is
+  // already the answer: the head of the clip starts coming down then, so the
+  // first frame is there on the tap instead of a second after it
+  document.addEventListener('pointerdown', event => {
+    const video = event.target && event.target.closest ? event.target.closest('video') : null;
+    if (!video || video.preload !== 'none' || isAd(video)) return;
+    // Only a clip that has not started: one already played keeps its place
+    if (video.currentTime > 0 || video.dataset.warmed) return;
+    video.dataset.warmed = '1';
+    video.preload = 'auto';
+    video.load();
+  }, true);
+
   // A clip started while it is off screen stops at once — an ad that ends after
   // the member scrolled away must not leave it playing unseen
   document.addEventListener('play', event => {
