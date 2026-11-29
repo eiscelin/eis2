@@ -34,6 +34,9 @@
   /* the thin refractive stroke around the silhouette, pale like the lit edges */
   --fb-glass-edge: rgba(224, 247, 250, 0.20);
   --fb-glass-blur: blur(2.5px) saturate(115%);
+  /* the small chips sitting on cover art keep their own radius */
+  --fb-blur-chip: blur(2px);
+  --fb-blur-pill: blur(6px);
   --fb-glass-sheen:
     /* one prominent soft white streak along the top-right → bottom-left diagonal */
     linear-gradient(135deg, rgba(255, 255, 255, 0) 25%, rgba(255, 255, 255, 0.06) 36%, rgba(255, 255, 255, 0.18) 46%, rgba(255, 255, 255, 0.06) 57%, rgba(255, 255, 255, 0) 71%),
@@ -674,7 +677,7 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
   padding: 0.3rem 0.7rem; border-radius: 999px;
   background: rgba(0, 0, 0, 0.45);
   color: #fff; font-size: 0.78rem; font-weight: 600;
-  backdrop-filter: blur(2px);
+  backdrop-filter: var(--fb-blur-chip);
 }
 
 /* Cover photo / video picked by the account owner */
@@ -693,7 +696,7 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
   border: 0; border-radius: 10px;
   background: rgba(0, 0, 0, 0.6);
   color: #fff; font-size: 1.1rem; line-height: 1;
-  backdrop-filter: blur(2px);
+  backdrop-filter: var(--fb-blur-chip);
 }
 .fb-cover-expand:hover { background: rgba(0, 0, 0, 0.78); }
 
@@ -1810,7 +1813,7 @@ a.fb-person-img:hover { filter: brightness(1.1); }
   background: rgba(0, 0, 0, 0.64);
   color: #fff;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(6px);
+  backdrop-filter: var(--fb-blur-pill);
 }
 .fb-overlay-sound-btn {
   display: flex; align-items: center; justify-content: center;
