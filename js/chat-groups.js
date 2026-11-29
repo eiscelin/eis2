@@ -2,7 +2,6 @@
 // text, photos, videos and files in one thread.
 window.GroupChat = (function () {
   const MAX_IMAGE = UPLOAD_IMAGE_MAX;
-  const MAX_VIDEO = UPLOAD_VIDEO_MAX;
   const MAX_FILE = 25 * 1024 * 1024;
   // Star so a database that has not run the reply/pin migration yet still loads
   const MESSAGE_COLUMNS = '*';
@@ -312,11 +311,19 @@ window.GroupChat = (function () {
   // too big says so and returns null; an upload or save failure throws.
   async function postAttachment(groupId, senderId, file, onProgress) {
     const kind = kindOf(file);
-    const limit = kind === 'image' ? MAX_IMAGE : kind === 'video' ? MAX_VIDEO : MAX_FILE;
-    const what = kind === 'image' ? 'Photo' : kind === 'video' ? 'Video' : 'File';
-    if (file.size > limit) {
-      showToast(`${what} must be ${Math.round(limit / (1024 * 1024))} MB or smaller`, 'error', 5000);
-      return null;
+    // A video is judged by its length, a photo and a file by their size
+    if (kind === 'video') {
+      if (await uploadVideoTooLong(file)) {
+        showToast('Video must be ' + UPLOAD_VIDEO_MAX_LABEL + ' or shorter', 'error', 5000);
+        return null;
+      }
+    } else {
+      const limit = kind === 'image' ? MAX_IMAGE : MAX_FILE;
+      const what = kind === 'image' ? 'Photo' : 'File';
+      if (file.size > limit) {
+        showToast(`${what} must be ${Math.round(limit / (1024 * 1024))} MB or smaller`, 'error', 5000);
+        return null;
+      }
     }
     let payload = file;
     if (kind === 'image' && typeof shrinkImage === 'function') {

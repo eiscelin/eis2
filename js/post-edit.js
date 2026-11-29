@@ -129,12 +129,12 @@ Posts.editPost = function (post, opts) {
     input.hidden = true;
     overlay.appendChild(input);
     button.addEventListener('click', () => input.click());
-    input.addEventListener('change', () => {
+    input.addEventListener('change', async () => {
       const picked = input.files && input.files[0];
       input.value = '';
       if (!picked) return;
       const isVideo = uploadIsVideo(picked);
-      if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_MB + ' MB or smaller', 'error', 5000);
+      if (isVideo && await uploadVideoTooLong(picked)) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_LABEL + ' or shorter', 'error', 5000);
       if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be ' + UPLOAD_IMAGE_MAX_MB + ' MB or smaller', 'error', 5000);
       file = picked;
       removed = false;

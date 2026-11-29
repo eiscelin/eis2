@@ -641,7 +641,7 @@ Pages.profileTab = function(main, user) {
     mediaSaving = true;
     try {
       showToast('Updating ' + label + '…');
-      if (video && file.size > UPLOAD_VIDEO_MAX) throw new Error('that video is larger than ' + UPLOAD_VIDEO_MAX_MB + ' MB');
+      if (video && await uploadVideoTooLong(file)) throw new Error('that video is longer than ' + UPLOAD_VIDEO_MAX_LABEL);
       if (!video && file.size > UPLOAD_IMAGE_MAX) throw new Error('that image is larger than ' + UPLOAD_IMAGE_MAX_MB + ' MB');
       let payload = file;
       if (!video && !crop) {

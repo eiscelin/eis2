@@ -96,7 +96,7 @@ Pages.myAdsTab = function (main, user) {
   submitBtn.addEventListener('click', async () => {
     if (!file) return showToast('Choose an ad image or video first', 'error');
     const isVideo = uploadIsVideo(file);
-    if (isVideo && file.size > UPLOAD_VIDEO_MAX) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_MB + ' MB or smaller', 'error', 5000);
+    if (isVideo && await uploadVideoTooLong(file)) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_LABEL + ' or shorter', 'error', 5000);
     if (!isVideo && file.size > UPLOAD_IMAGE_MAX) return showToast('Photos must be ' + UPLOAD_IMAGE_MAX_MB + ' MB or smaller', 'error', 5000);
     const type = typeEl.value;
     const raw = valueEl.value.trim();

@@ -3,11 +3,13 @@
 // server, which uploads it with the connected account, so no storage keys ever
 // reach the page.
 
-// The app server's ceilings. A phone records big clips, so a video gets room
-// far beyond a photo's.
-const UPLOAD_VIDEO_MAX = 250 * 1024 * 1024;
+// A video is limited by how long it runs, not how big it is: 3 minutes. The
+// clip's own length is read before it is handed to Drive, so a long recording
+// is refused and a heavy-but-short one is let through.
+const UPLOAD_VIDEO_MAX_SECONDS = 180;
+const UPLOAD_VIDEO_MAX_LABEL = '3 minutes';
+// A photo keeps a size ceiling; it has no meaningful length.
 const UPLOAD_IMAGE_MAX = 20 * 1024 * 1024;
-const UPLOAD_VIDEO_MAX_MB = UPLOAD_VIDEO_MAX / (1024 * 1024);
 const UPLOAD_IMAGE_MAX_MB = UPLOAD_IMAGE_MAX / (1024 * 1024);
 // A phone's picker does not always say what it picked: a gallery video can
 // come back with no type at all or as application/octet-stream. The name's
@@ -58,6 +60,35 @@ function uploadKind(file) {
 
 function uploadIsVideo(file) {
   return uploadKind(file) === 'video';
+}
+
+// How long the picked clip runs, in seconds. A clip the browser cannot read
+// answers 0 so an odd format is uploaded rather than blocked on a guess.
+function uploadVideoSeconds(file) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const probe = document.createElement('video');
+    let settled = false;
+    const done = seconds => {
+      if (settled) return;
+      settled = true;
+      URL.revokeObjectURL(url);
+      probe.removeAttribute('src');
+      probe.load();
+      resolve(Number.isFinite(seconds) && seconds > 0 ? seconds : 0);
+    };
+    probe.preload = 'metadata';
+    probe.onloadedmetadata = () => done(probe.duration);
+    probe.onerror = () => done(0);
+    // A clip whose metadata never arrives is not held hostage
+    setTimeout(() => done(0), 15000);
+    probe.src = url;
+  });
+}
+
+// True when the picked video runs past the 3-minute limit
+async function uploadVideoTooLong(file) {
+  return (await uploadVideoSeconds(file)) > UPLOAD_VIDEO_MAX_SECONDS + 0.5;
 }
 
 // What the app server and Drive are told the file is

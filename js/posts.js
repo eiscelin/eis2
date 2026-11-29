@@ -1,7 +1,6 @@
 // Member posts — text with a photo or video, Facebook-style reactions and comments
 var Posts = window.Posts || {};
 
-const POST_VIDEO_MAX = UPLOAD_VIDEO_MAX;
 const POST_IMAGE_MAX = UPLOAD_IMAGE_MAX;
 
 const FB_REACTIONS = {
@@ -715,12 +714,12 @@ Posts.composer = function (root, opts) {
     input.hidden = true;
     wrap.appendChild(input);
     button.addEventListener('click', () => input.click());
-    input.addEventListener('change', () => {
+    input.addEventListener('change', async () => {
       const picked = input.files && input.files[0];
       input.value = '';
       if (!picked) return;
       const isVideo = uploadIsVideo(picked);
-      if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_MB + ' MB or smaller', 'error', 5000);
+      if (isVideo && await uploadVideoTooLong(picked)) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_LABEL + ' or shorter', 'error', 5000);
       if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be ' + UPLOAD_IMAGE_MAX_MB + ' MB or smaller', 'error', 5000);
       file = picked;
       paintPreview();

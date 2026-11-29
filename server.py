@@ -14,9 +14,11 @@ import urllib.parse
 import urllib.error
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
-# A phone records big clips, so a video gets room far beyond a photo. Kept in
-# step with UPLOAD_VIDEO_MAX in js/upload.js.
-MAX_VIDEO_BYTES = 250 * 1024 * 1024
+# A video's rule is its length — 3 minutes, checked in the browser before the
+# upload (UPLOAD_VIDEO_MAX_SECONDS in js/upload.js). This is only a safety
+# backstop so a runaway request cannot exhaust memory, and a 3-minute clip from
+# a phone always fits under it.
+MAX_VIDEO_BYTES = 1024 * 1024 * 1024
 
 # The sandbox preview must always show the file being edited, so there the
 # browser revalidates every asset. Anywhere else (a plain server.py deployment)
@@ -392,6 +394,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         limit = MAX_VIDEO_BYTES if is_video(content_type, filename) else MAX_UPLOAD_BYTES
         length = int(self.headers.get('Content-Length') or 0)
         if length <= 0 or length > limit:
+            if is_video(content_type, filename):
+                return self.send_json(413, {'error': 'That video is too large to upload'})
             return self.send_json(413, {'error': 'File must be smaller than %d MB' % (limit // (1024 * 1024))})
         data = self.rfile.read(length)
         try:

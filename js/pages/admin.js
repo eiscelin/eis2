@@ -793,7 +793,7 @@ var Pages = window.Pages || {};
       if (state.adsMissing) return showToast('Run 026_create_ads.sql in Supabase, then try again', 'error', 6000);
       if (!pickedAdFile) return showToast('Choose an ad image or video first', 'error');
       const isVideo = uploadIsVideo(pickedAdFile);
-      if (isVideo && pickedAdFile.size > UPLOAD_VIDEO_MAX) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_MB + ' MB or smaller', 'error', 5000);
+      if (isVideo && await uploadVideoTooLong(pickedAdFile)) return showToast('Videos must be ' + UPLOAD_VIDEO_MAX_LABEL + ' or shorter', 'error', 5000);
       if (!isVideo && pickedAdFile.size > UPLOAD_IMAGE_MAX) return showToast('Photos must be ' + UPLOAD_IMAGE_MAX_MB + ' MB or smaller', 'error', 5000);
       const contactType = contactTypeSel.value;
       const contactRaw = contactValueEl.value.trim();
