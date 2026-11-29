@@ -8,13 +8,13 @@ docker compose -f docker-compose.base44.yml up -d
 ```
 The web entry point is served on host port 3000.
 
-## Device-adaptive effects
-`js/device-profile.js` puts `fb-perf-low` / `fb-perf-mid` / `fb-perf-high` on `<html>`
-from device memory, CPU threads, the connection and the app's own frame timing.
-`css/device-adaptive.css` (loaded last) and `js/media-adaptive.js` read that class only,
-so blur, reaction motion and clip playback adapt for every page, card and video added
-later without per-page code. Keep new heavy effects behind those classes instead of
-removing them; `?perf=low|mid|high` pins a step for testing.
+## Same experience on every device
+Every phone gets the same layout, effects and animations — no device reports a
+"lite" mode any more. Performance comes from work that is invisible to the member
+and the same everywhere: lazy images and `async` decoding, video posters with no
+download until play, and `js/video-visibility.js` stopping clips that leave the
+screen. `js/device-profile.js` now only caps the requested image/video width on
+small phones; keep new effects out of any per-device branch.
 
 ## Notes
 - No build step, no dependencies, no secrets required.
