@@ -113,16 +113,14 @@
     const bar = document.querySelector('.fb-topbar');
     const cover = document.querySelector('.fb-cover');
     const rect = bar ? bar.getBoundingClientRect() : null;
-    const slot = bar ? bar.querySelector('#fbSupportSlot') : null;
-    // Phones: ride inside the top bar's vacant strip, between search and the
-    // icons on the right, so the button always lines up with them
-    if (slot && window.innerWidth <= 900) {
-      root.classList.add('dock-bar', 'dock-compact', 'dock-slot');
-      root.classList.remove('dock-cover');
+    // Phones: the button always floats on top of the page — never parked in the
+    // top bar or above a cover, where it reads as part of the page itself
+    if (window.innerWidth <= 900) {
+      if (root.parentElement !== document.body) document.body.appendChild(root);
+      root.classList.remove('dock-slot', 'dock-bar', 'dock-compact', 'dock-cover');
+      root.style.removeProperty('--sup-top');
       root.style.removeProperty('--sup-left');
       root.style.removeProperty('--sup-right');
-      root.style.removeProperty('--sup-top');
-      if (root.parentElement !== slot) slot.appendChild(root);
       return;
     }
     if (root.parentElement !== document.body) document.body.appendChild(root);
@@ -159,9 +157,7 @@
       return;
     }
     root.classList.remove('dock-bar', 'dock-compact');
-    // A phone keeps the button floating on top of the page: parked above a
-    // profile cover it lands in the middle of the content instead
-    if (cover && window.innerWidth > 900 && dockAboveCover(cover)) return;
+    if (cover && dockAboveCover(cover)) return;
     root.classList.remove('dock-cover');
     root.style.removeProperty('--sup-top');
     root.style.removeProperty('--sup-left');
