@@ -8,7 +8,7 @@ docker compose -f docker-compose.base44.yml up -d
 ```
 The web entry point is served on host port 3000.
 
-## Device-adaptive layer (keep it, do not strip it)
+## Device-adaptive layer
 `js/device-profile.js` loads before the first paint, reads `hardwareConcurrency`,
 `deviceMemory` and `connection` (`effectiveType` 2g/3g, `saveData`), and marks a weak
 phone with `fb-lite` on `<html>`. On a weak phone the app:
