@@ -42,7 +42,8 @@ export default async function handler(req, res) {
     if (value) res.setHeader(name, value);
   });
   res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  // A stored file never changes, so the ranges the player already has are kept
+  res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
   if (req.method === 'HEAD' || !upstream.body) {
     res.end();
     return;

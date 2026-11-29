@@ -137,11 +137,16 @@ function fbImageUrl(url, width) {
   return src.replace('/image/upload/', '/image/upload/f_auto,q_auto,c_limit,w_' + w + '/');
 }
 
-// The same for a video: Cloudinary re-encodes it at the width the card shows
-// and at automatic quality, so a phone pulls a fraction of the original bytes
-// before the first frame plays
+// Where a clip plays from: a Drive clip is handed Google's own address, so its
+// bytes arrive at full speed instead of streaming through the app server, and
+// a Cloudinary clip is re-encoded at the width the card shows
 function fbVideoUrl(url, width) {
   const src = String(url || '');
+  // A clip kept in Drive plays straight from Google's own address, the way a
+  // photo already does: the bytes arrive at full speed and a long clip is never
+  // held up by the app server streaming every byte through itself
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
+  if (drive) return 'https://drive.usercontent.google.com/download?id=' + drive[1] + '&export=download&confirm=t';
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
   let w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
@@ -151,6 +156,20 @@ function fbVideoUrl(url, width) {
   const params = 'q_auto,f_auto' + (w ? ',c_limit,w_' + w : '');
   return src.replace('/video/upload/', '/video/upload/' + params + '/');
 }
+
+// Google's address needs the file to be shared by link. If it ever refuses one,
+// the app's own server is asked instead, which reaches the file with the
+// owner's account, so the post still plays
+document.addEventListener('error', event => {
+  const el = event.target;
+  if (!el || el.tagName !== 'VIDEO' || el.dataset.fbDriveFallback) return;
+  const match = /^https:\/\/drive\.usercontent\.google\.com\/download\?id=([A-Za-z0-9_-]+)/.exec(el.currentSrc || el.src || '');
+  if (!match) return;
+  el.dataset.fbDriveFallback = '1';
+  const wasPlaying = !el.paused || el.autoplay;
+  el.src = '/api/drive/media/' + match[1];
+  if (wasPlaying) el.play().catch(() => {});
+}, true);
 
 // A still frame of a Cloudinary video, so a card shows its picture at once and
 // nobody downloads a clip just to look at it

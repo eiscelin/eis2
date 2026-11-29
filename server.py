@@ -526,7 +526,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if value:
                     self.send_header(name, value)
             self.send_header('Accept-Ranges', 'bytes')
-            self.send_header('Cache-Control', 'public, max-age=3600')
+            # A stored file never changes, so the ranges the player already has are kept
+            self.send_header('Cache-Control', 'public, max-age=86400, immutable')
             self.end_headers()
             if self.command == 'HEAD':
                 return
