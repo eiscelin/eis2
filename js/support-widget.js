@@ -146,6 +146,23 @@
       root.style.setProperty('--sup-right', Math.round(document.documentElement.clientWidth - anchor) + 'px');
       return;
     }
+    // The shared profile page (#/u/<name>) has no app top bar: the button takes
+    // the vacant stretch of its own bar, between the logo and Open app / Log in
+    const publicBar = document.querySelector('.fb-public-bar');
+    if (publicBar) {
+      const pubRect = publicBar.getBoundingClientRect();
+      const logo = publicBar.querySelector('.fb-logo');
+      const action = publicBar.querySelector('.fb-btn');
+      root.classList.add('dock-public');
+      root.classList.remove('dock-bar', 'dock-cover', 'dock-compact');
+      const gapStart = logo ? logo.getBoundingClientRect().right : pubRect.left;
+      const gapEnd = action ? action.getBoundingClientRect().left : pubRect.right;
+      root.style.setProperty('--sup-left', Math.round((gapStart + gapEnd) / 2 + window.scrollX) + 'px');
+      root.style.setProperty('--sup-top', Math.round(pubRect.top + window.scrollY + (pubRect.height - fab.offsetHeight) / 2) + 'px');
+      root.style.removeProperty('--sup-right');
+      return;
+    }
+    root.classList.remove('dock-public');
     // Pages without a top bar (the admin panel) keep the button at the top too,
     // just before their own header buttons, so it never sits on the messenger
     // bubble in the bottom corner

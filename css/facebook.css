@@ -2272,6 +2272,22 @@ a.admin-tool { text-decoration: none; display: inline-flex; align-items: center;
   position: absolute; top: calc(100% + 8px); right: 0; bottom: auto;
   max-height: min(70vh, 460px);
 }
+/* Shared profile bar (#/u/<name>): the button takes the vacant stretch between
+   the logo and the Open app / Log in button, and scrolls with the page */
+.fb-support.dock-public {
+  position: absolute; top: var(--sup-top, 0); left: var(--sup-left, 50%); right: auto; z-index: 100002;
+  transform: translateX(-50%);
+  display: flex; flex-direction: column; align-items: center;
+}
+.fb-support.dock-public .fb-support-fab { position: relative; right: auto; bottom: auto; padding: 0.4rem 0.9rem; font-size: 0.82rem; }
+.fb-support.dock-public.has-chat .fb-support-fab { bottom: auto; }
+.fb-support.dock-public .fb-support-panel {
+  position: absolute; top: calc(100% + 8px); left: 50%; right: auto; bottom: auto;
+  transform: translateX(-50%);
+  width: min(340px, calc(100vw - 2rem));
+  max-height: min(70vh, 460px);
+}
+.fb-support.dock-public .fb-support-panel.panel-up { top: auto; bottom: calc(100% + 8px); }
 /* Profile covers: the button sits just above the cover, never on the photo */
 .fb-support.dock-cover {
   position: absolute; top: var(--sup-top, 0); left: var(--sup-left, 50%); right: auto; z-index: 100002;
@@ -2297,7 +2313,7 @@ a.admin-tool { text-decoration: none; display: inline-flex; align-items: center;
 }
 /* Only the floating corner panel dodges the messenger bubble — a docked panel
    hangs from its button and would collapse if it also carried a bottom offset */
-.fb-support.has-chat:not(.dock-bar):not(.dock-cover) .fb-support-panel { bottom: 9.6rem; }
+.fb-support.has-chat:not(.dock-bar):not(.dock-cover):not(.dock-public) .fb-support-panel { bottom: 9.6rem; }
 .fb-support-panel[hidden] { display: none; }
 .fb-support-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.8rem 1rem; background: #16a34a; color: #fff; }
 .fb-support-head strong { display: block; font-size: 0.95rem; }
@@ -2349,6 +2365,14 @@ a.admin-tool { text-decoration: none; display: inline-flex; align-items: center;
   }
   .fb-support.dock-slot .fb-support-label { display: inline; overflow: hidden; text-overflow: ellipsis; }
   .fb-support.dock-slot .fb-support-panel { top: 64px; }
+  /* Public profile bar: the pill keeps its label inside the narrow middle stretch */
+  .fb-support.dock-public .fb-support-fab { height: 34px; padding: 0 0.6rem; gap: 0.3rem; font-size: 0.7rem; }
+  .fb-support.dock-public .fb-support-label { display: inline; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
+  .fb-support.dock-public .fb-support-panel {
+    position: fixed; left: 0.75rem; right: 0.75rem; width: auto;
+    top: 4.5rem; bottom: auto; max-height: min(65vh, 460px);
+    transform: none;
+  }
   .fb-bell { width: 28px; height: 28px; }
   .fb-support.dock-compact .fb-support-panel {
     position: fixed; left: 0.75rem; right: 0.75rem; width: auto;
