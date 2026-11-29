@@ -369,36 +369,23 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self.send_json(200, {'ok': True})
 
     def serve_drive_media(self, file_id):
-        """Stream a stored video back, passing the browser's Range requests along."""
+        """Stream a stored video back, passing the browser's Range requests along.
+
+        The connected account is asked first. Every uploaded file is also shared
+        by link, so Drive's public download serves the same bytes when the
+        connection has lapsed, was never made on this machine, or the file sits
+        in a Drive the current connection cannot see — a posted video keeps
+        playing instead of disappearing.
+        """
         try:
             token = drive_access_token()
         except Exception:
-            return self.send_error(502)
-        if not token:
+            token = None
+        upstream = self.open_connected_drive_media(file_id, token) if token else None
+        if upstream is None:
+            upstream = self.open_public_drive_media(file_id)
+        if upstream is None:
             return self.send_error(404)
-        for attempt in (0, 1):
-            headers = {'Authorization': 'Bearer ' + token}
-            if self.headers.get('Range'):
-                headers['Range'] = self.headers.get('Range')
-            request = urllib.request.Request(
-                'https://www.googleapis.com/drive/v3/files/%s?alt=media' % file_id,
-                headers=headers
-            )
-            try:
-                upstream = urllib.request.urlopen(request, timeout=60)
-                break
-            except urllib.error.HTTPError as e:
-                # A reused token can be revoked early: fetch a new one and retry once
-                if e.code == 401 and not attempt:
-                    try:
-                        token = drive_access_token(force=True)
-                    except Exception:
-                        token = None
-                    if token:
-                        continue
-                return self.send_error(e.code if e.code in (401, 403, 404) else 502)
-            except Exception:
-                return self.send_error(502)
         with upstream:
             self.send_response(upstream.status)
             self.send_header('Content-Type', upstream.headers.get('Content-Type') or 'application/octet-stream')
@@ -415,6 +402,48 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 shutil.copyfileobj(upstream, self.wfile)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+
+    def drive_range_headers(self):
+        headers = {}
+        if self.headers.get('Range'):
+            headers['Range'] = self.headers.get('Range')
+        return headers
+
+    def open_connected_drive_media(self, file_id, token):
+        """The video from the connected Drive, or None when Drive refuses it."""
+        for attempt in (0, 1):
+            headers = self.drive_range_headers()
+            headers['Authorization'] = 'Bearer ' + token
+            request = urllib.request.Request(
+                'https://www.googleapis.com/drive/v3/files/%s?alt=media' % file_id,
+                headers=headers
+            )
+            try:
+                return urllib.request.urlopen(request, timeout=60)
+            except urllib.error.HTTPError as e:
+                # A reused token can be revoked early: fetch a new one and retry once
+                if e.code == 401 and not attempt:
+                    try:
+                        token = drive_access_token(force=True)
+                    except Exception:
+                        token = None
+                    if token:
+                        continue
+                return None
+            except Exception:
+                return None
+        return None
+
+    def open_public_drive_media(self, file_id):
+        """The same file through Drive's public download, for anyone with the link."""
+        request = urllib.request.Request(
+            'https://drive.usercontent.google.com/download?id=%s&export=download&confirm=t' % file_id,
+            headers=self.drive_range_headers()
+        )
+        try:
+            return urllib.request.urlopen(request, timeout=60)
+        except Exception:
+            return None
 
     def serve_config(self, head=False):
         config = {

@@ -13,23 +13,35 @@ export default async function handler(req, res) {
     res.status(400).json({ error: 'Unknown file' });
     return;
   }
+  const range = req.headers.range ? { Range: req.headers.range } : {};
   let token = null;
   try {
     token = await accessToken();
   } catch {
     token = null;
   }
-  if (!token) {
-    res.status(404).json({ error: 'Google Drive is not connected' });
+
+  let upstream = null;
+  if (token) {
+    upstream = await fetch(
+      'https://www.googleapis.com/drive/v3/files/' + id + '?alt=media',
+      { headers: { ...range, Authorization: 'Bearer ' + token } }
+    ).catch(() => null);
+    if (upstream && !upstream.ok) upstream = null;
+  }
+  // Every uploaded file is shared by link, so Drive's public download serves
+  // the same bytes when the connection has lapsed, was never made, or the file
+  // sits in a Drive this connection cannot see — the video stays playable
+  if (!upstream) {
+    upstream = await fetch(
+      'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(id) + '&export=download&confirm=t',
+      { headers: range }
+    ).catch(() => null);
+  }
+  if (!upstream) {
+    res.status(502).json({ error: 'Google Drive could not serve the video' });
     return;
   }
-
-  const headers = { Authorization: 'Bearer ' + token };
-  if (req.headers.range) headers.Range = req.headers.range;
-  const upstream = await fetch(
-    'https://www.googleapis.com/drive/v3/files/' + id + '?alt=media',
-    { headers }
-  );
   if (!upstream.ok) {
     res.status(upstream.status === 404 ? 404 : 502).json({ error: 'Google Drive could not serve the video' });
     return;
