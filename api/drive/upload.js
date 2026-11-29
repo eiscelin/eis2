@@ -1,5 +1,5 @@
-// Uploads a photo or video into the connected Google Drive. Returns 501 when
-// Drive is not connected, so the browser falls back to Cloudinary.
+// Uploads a photo or video into the connected Google Drive, the app's only
+// storage. Returns 501 when Drive is not connected.
 import { settings, canStore, readConnection, uploadToDrive } from '../_drive.js';
 
 export const config = { api: { bodyParser: false } };

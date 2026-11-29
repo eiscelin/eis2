@@ -107,7 +107,7 @@ Pages.myAdsTab = function (main, user) {
     submitBtn.textContent = 'Sending…';
     try {
       const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
-      const url = await cloudinaryUpload(payload);
+      const url = await uploadMedia(payload);
       if (!url) throw new Error('Upload failed — try again');
       const { error } = await sb.from('ads').insert([{
         title: titleEl.value.trim() || 'Sponsored',

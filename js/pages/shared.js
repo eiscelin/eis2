@@ -120,6 +120,13 @@ function fbPaintPageBackground(url) {
 // phone downloads a fraction of the bytes and still looks right on screen
 function fbImageUrl(url, width) {
   const src = String(url || '');
+  // A photo kept in Google Drive is asked for as a thumbnail of the slot's
+  // width, so the feed never pulls the full-size original
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
+  if (drive) {
+    const w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+    return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (w || 1200);
+  }
   if (!width || !/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(src)) return src;
   if (/\/image\/upload\/[^/]*(f_auto|q_auto|w_\d)/.test(src)) return src;
   // A lite device is handed a smaller picture for the same slot

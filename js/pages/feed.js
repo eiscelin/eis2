@@ -178,7 +178,7 @@ Pages.feedTab = function (main, user) {
     try {
       showToast('Adding your story…');
       const blob = await shrinkImage(file);
-      const uploaded = await cloudinaryUpload(blob);
+      const uploaded = await uploadMedia(blob);
       const image = uploaded || await blobToDataUrl(blob);
       const { error } = await sb.from('stories').insert([{
         user_id: user.id,

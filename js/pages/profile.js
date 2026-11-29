@@ -648,7 +648,7 @@ Pages.profileTab = function(main, user) {
         // Phone photos (HEIC etc.) the browser cannot decode are uploaded as they are
         try { payload = await shrinkImage(file, kind === 'cover' ? 1800 : 640); } catch { payload = file; }
       }
-      const uploaded = await cloudinaryUpload(payload);
+      const uploaded = await uploadMedia(payload);
       if (!uploaded) throw new Error('image hosting is not connected');
       const url = !crop ? uploaded
         : video

@@ -749,7 +749,7 @@ Posts.composer = function (root, opts) {
         const isVideo = String(file.type || '').startsWith('video/');
         upload = beginUpload(isVideo ? 'video' : 'photo');
         const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
-        mediaUrl = await cloudinaryUpload(payload, fraction => upload.progress(fraction));
+        mediaUrl = await uploadMedia(payload, fraction => upload.progress(fraction));
         if (!mediaUrl) throw new Error('image hosting is not connected');
         mediaType = isVideo ? 'video' : 'image';
       }
@@ -1742,7 +1742,7 @@ Posts.mount = function (listEl, opts) {
         showToast('Uploading your face…', '', 6000);
         blob = await postFaceSquare(file).catch(() => file);
       }
-      const url = await cloudinaryUpload(blob);
+      const url = await uploadMedia(blob);
       if (!url) throw new Error('media hosting is not connected');
       const media = readReactionStore();
       if (!media.some(m => m.url === url)) media.push({ url, kind });

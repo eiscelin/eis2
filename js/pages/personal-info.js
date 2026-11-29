@@ -253,7 +253,7 @@
           // Any picture is accepted: what the browser cannot shrink goes up as it is
           let payload = file;
           try { payload = await shrinkImage(file, 2000); } catch { payload = file; }
-          const url = await cloudinaryUpload(payload);
+          const url = await uploadMedia(payload);
           if (!url) throw new Error('image hosting is not connected');
           await saveBackground(url);
           showToast('Your account background is updated', 'success');

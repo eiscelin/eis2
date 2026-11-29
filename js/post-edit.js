@@ -172,7 +172,7 @@ Posts.editPost = function (post, opts) {
         const isVideo = String(file.type || '').startsWith('video/');
         upload = beginUpload(isVideo ? 'video' : 'photo');
         const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
-        mediaUrl = await cloudinaryUpload(payload, fraction => upload.progress(fraction));
+        mediaUrl = await uploadMedia(payload, fraction => upload.progress(fraction));
         if (!mediaUrl) throw new Error('image hosting is not connected');
         mediaType = isVideo ? 'video' : 'image';
       }
