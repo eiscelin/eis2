@@ -1,0 +1,17 @@
+name: Performance guard
+
+# Performance is a merge gate, not a one-off cleanup: every pull request and
+# every push to main runs the rules in scripts/perf-guard.py.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  perf-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check performance rules
+        run: python3 scripts/perf-guard.py
