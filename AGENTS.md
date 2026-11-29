@@ -41,7 +41,15 @@ Every photo, video and chat file is stored in the owner's connected Google Drive
 no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
 connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
 connected". Media is served back through `/api/drive/media/<id>`; photos are shown
-through Drive's own thumbnail (`sz=w<width>`). Older posts still point at
+through Drive's own thumbnail (`sz=w<width>`).
+
+A hosted serverless function refuses a request body over 4.5 MB, so a file over
+4 MB never travels through the API: `js/gdrive.js` opens a Drive upload session
+(`POST /api/drive/session`), sends the bytes from the browser straight into
+Drive, then asks `POST /api/drive/finish` to share the file and return the
+address the app shows. Both routes live in `api/drive/` for the Vercel
+deployment and in `server.py` for a plain host; photos and small files keep the
+single `/api/drive/upload` request. Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.
 
