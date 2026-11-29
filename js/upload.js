@@ -1,7 +1,9 @@
-// Every photo, video and file is stored in the owner's own Google Drive
-// (Google One) — the app's only storage. The browser hands the file to the app
-// server, which uploads it with the connected account, so no storage keys ever
-// reach the page.
+// Photos and files are stored in the owner's own Google Drive (Google One).
+// A clip goes to Cloudinary instead: Drive hands back the untouched original
+// (a 36 s phone clip is 76 MB), while Cloudinary re-encodes it to a few MB and
+// serves it from its CDN, which is what makes it start playing at once.
+// The browser uploads straight to whichever one is used, so no storage keys
+// ever reach the page.
 function uploadFileName(blob) {
   if (blob.name) return blob.name;
   const type = String(blob.type || '');
@@ -37,20 +39,22 @@ function uploadRequest({ url, method, headers, body, onProgress }) {
   });
 }
 
-// The one way the app stores a file: the owner's Drive first, Cloudinary as the
-// fallback when Drive is not connected or refuses the file. Throws when neither
-// can take it, so the form can say so instead of pretending the file was saved.
+// The one way the app stores a file. A clip goes to Cloudinary first (small,
+// re-encoded, CDN-served) and Drive takes it only if Cloudinary refuses; a
+// photo or file goes to the owner's Drive first, with Cloudinary as the fallback
+// when Drive is not connected or refuses it. Throws when neither can take it, so
+// the form can say so instead of pretending the file was saved.
 async function uploadMedia(blob, onProgress) {
-  let driveError = null;
-  try {
-    const url = await gdriveUpload(blob, onProgress);
-    if (url) return url;
-  } catch (e) {
-    driveError = e;
+  const isVideo = String(blob.type || '').indexOf('video/') === 0;
+  const order = isVideo ? [cloudinaryUpload, gdriveUpload] : [gdriveUpload, cloudinaryUpload];
+  let lastError = null;
+  for (const upload of order) {
+    try {
+      const url = await upload(blob, onProgress);
+      if (url) return url;
+    } catch (e) {
+      lastError = e;
+    }
   }
-  try {
-    return await cloudinaryUpload(blob, onProgress);
-  } catch (e) {
-    throw driveError || e;
-  }
+  throw lastError || new Error('Google Drive is not connected — connect it in Admin > Storage');
 }

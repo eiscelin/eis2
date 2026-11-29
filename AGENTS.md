@@ -34,16 +34,23 @@ Verify a weak phone by re-running `/js/device-profile.js` with the navigator stu
 (2 GB, 2 cores): `fb-lite` is added, `fbImageUrl(url, 1200)` still asks for 1200 and
 `fbVideoUrl(url, 960)` still for 960, and no element keeps a `backdrop-filter`.
 
-## Storage — Google Drive only
-Every photo, video and chat file is stored in the owner's connected Google Drive:
-`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which posts it to
-`/api/drive/upload`. When Drive is not connected or refuses the file, `uploadMedia`
-falls back to `js/cloudinary.js`, which uploads straight from the browser to
-Cloudinary with the unsigned preset (primary, then the backup account) exposed by
-`/config.js`; Cloudinary's CDN then plays the clip back through `fbVideoUrl`.
-There is no R2 path any more — no bucket keys. Drive must be
-connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
-connected". Media is served back through `/api/drive/media/<id>`; photos are shown
+## Storage — Drive for photos, Cloudinary for clips
+`js/upload.js` (`uploadMedia`) is the one entry point, and the order depends on
+the file:
+
+- **A video goes to Cloudinary first** (`js/cloudinary.js`): the browser uploads
+  it with the unsigned preset (primary, then the backup account) exposed by
+  `/config.js`, Cloudinary re-encodes it to a few MB, and `fbVideoUrl` /
+  `fbVideoPoster` play that CDN copy. This is the whole reason playback is fast —
+  Drive streams the untouched original (a 36 s phone clip is 76 MB), so a clip
+  parked in Drive can never start as quickly. Drive is only the fallback when
+  Cloudinary refuses the clip.
+- **A photo or any other file goes to the owner's connected Google Drive first**:
+  `js/gdrive.js` posts it to `/api/drive/upload`, with Cloudinary as the fallback
+  when Drive is not connected or refuses the file.
+
+There is no R2 path any more — no bucket keys. Photos still need Drive connected
+in Admin > Storage; clips upload through Cloudinary either way. Media is served back through `/api/drive/media/<id>`; photos are shown
 through Drive's own thumbnail (`sz=w<width>`). A clip's card picture is asked for
 at most 440px wide (`lh3.googleusercontent.com/d/<id>=w440`): Google's preview of
 a video is only about that wide, and asking for 720 hands back the 660 KB
@@ -57,7 +64,7 @@ address the app shows. Both routes live in `api/drive/` for the Vercel
 deployment and in `server.py` for a plain host; photos and small files keep the
 single `/api/drive/upload` request. Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those;
-new files land there only through the Cloudinary fallback in `js/cloudinary.js`.
+every new clip lands there through `js/cloudinary.js`.
 
 ## Notes
 - No build step, no dependencies, no secrets required.
