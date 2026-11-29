@@ -194,23 +194,28 @@ def drive_public_url(file_id, content_type):
     return 'https://lh3.googleusercontent.com/d/' + file_id
 
 
-def drive_start_upload(content_type, filename, length):
+def drive_start_upload(content_type, filename, length, origin=''):
     """Open a resumable upload session, so a big video can go straight to Drive."""
     token = drive_access_token()
     if not token:
         raise RuntimeError('Google Drive is not connected')
+    headers = {
+        'Authorization': 'Bearer ' + token,
+        'Content-Type': 'application/json; charset=UTF-8',
+        'X-Upload-Content-Type': content_type,
+        'X-Upload-Content-Length': str(length)
+    }
+    # Drive ties the session to the origin that opened it, and answers the
+    # browser's own PUT with that origin only — without it the upload is refused
+    if origin:
+        headers['Origin'] = origin
     start = urllib.request.Request(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
         data=json.dumps({
             'name': safe_filename(filename, content_type),
             'mimeType': content_type
         }).encode(),
-        headers={
-            'Authorization': 'Bearer ' + token,
-            'Content-Type': 'application/json; charset=UTF-8',
-            'X-Upload-Content-Type': content_type,
-            'X-Upload-Content-Length': str(length)
-        },
+        headers=headers,
         method='POST'
     )
     with urllib.request.urlopen(start, timeout=60) as res:
@@ -398,7 +403,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(400, {'error': 'No file size received'})
         try:
             upload_url = drive_start_upload(
-                content_type, self.headers.get('X-File-Name') or '', length)
+                content_type, self.headers.get('X-File-Name') or '', length,
+                self.public_origin())
         except urllib.error.HTTPError as e:
             return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:
@@ -426,10 +432,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_json(413, {'error': 'File is too large'})
             body = self.rfile.read(length) if length else b''
         headers = {}
-        for name in ('Content-Type', 'X-File-Name', 'X-File-Size', 'X-File-Id', 'Range', 'Accept'):
+        for name in ('Content-Type', 'X-File-Name', 'X-File-Size', 'X-File-Id',
+                     'Origin', 'Range', 'Accept'):
             value = self.headers.get(name)
             if value:
                 headers[name] = value
+        if self.path.split('?')[0] == '/api/drive/session':
+            # Drive binds the upload session to the browser's origin, so the
+            # deployment must be told it even when this proxy makes the call
+            headers['Origin'] = self.headers.get('Origin') or self.public_origin()
         request = urllib.request.Request(
             DRIVE_UPSTREAM + self.path,
             data=body or None,

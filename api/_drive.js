@@ -170,19 +170,23 @@ export async function shareFile(fileId) {
 
 // An upload session the browser can PUT a big file to itself, so a video never
 // travels through this function's 4.5 MB request limit.
-export async function createUploadSession(contentType, filename, size) {
+export async function createUploadSession(contentType, filename, size, origin) {
   const token = await accessToken();
   if (!token) throw new Error('Google Drive is not connected');
+  const headers = {
+    Authorization: 'Bearer ' + token,
+    'Content-Type': 'application/json; charset=UTF-8',
+    'X-Upload-Content-Type': contentType,
+    'X-Upload-Content-Length': String(size)
+  };
+  // Drive ties the session to the origin that opened it, and answers the
+  // browser's own PUT with that origin only — without it the upload is refused
+  if (origin) headers.Origin = origin;
   const start = await fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
     {
       method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': contentType,
-        'X-Upload-Content-Length': String(size)
-      },
+      headers,
       body: JSON.stringify({ name: safeFilename(filename, contentType), mimeType: contentType })
     }
   );
