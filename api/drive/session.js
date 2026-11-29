@@ -17,7 +17,9 @@ export default async function handler(req, res) {
   const body = req.body || {};
   try {
     const session = await createUploadSession(body.name || '', body.type || '', body.size || 0);
-    res.status(200).json(session);
+    // The browser sends the slices straight to Drive; a slice that has to come
+    // through this function instead must stay under the host's request body cap
+    res.status(200).json({ ...session, chunk: 4 * 1024 * 1024 });
   } catch (error) {
     res.status(502).json({ error: error.message || 'Google Drive upload failed' });
   }

@@ -182,12 +182,36 @@ export async function createUploadSession(filename, contentType, length) {
 
 // One slice of a file, passed on to the upload session Drive handed out. 308 is
 // Drive saying "send the next slice", not a failure.
+// How many bytes Drive already holds for a session. A slice the browser sent
+// straight to Drive can land while its answer is lost on the way back, and
+// sending it again would be refused.
+export async function uploadOffset(session, total) {
+  try {
+    const res = await fetch(session, {
+      method: 'PUT',
+      headers: { 'Content-Range': 'bytes */' + (Number(total) || 0) }
+    });
+    if (res.ok) return Number(total) || 0;
+    const match = /bytes=0-(\d+)/.exec(res.headers.get('range') || '');
+    return match ? Number(match[1]) + 1 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export async function uploadChunk(session, contentType, contentRange, buffer) {
   const headers = { 'Content-Type': contentType || 'application/octet-stream' };
   if (contentRange) headers['Content-Range'] = contentRange;
   const put = await fetch(session, { method: 'PUT', headers, body: buffer, redirect: 'manual' });
   if (put.status === 308) return { ok: true };
-  if (!put.ok) throw new Error(await driveError(put));
+  if (!put.ok) {
+    const match = /bytes (\d+)-\d+\/(\d+)/.exec(contentRange || '');
+    if (match) {
+      const held = await uploadOffset(session, match[2]);
+      if (held > Number(match[1])) return { offset: held };
+    }
+    throw new Error(await driveError(put));
+  }
   const file = await put.json().catch(() => ({}));
   return file.id ? { id: file.id } : { ok: true };
 }

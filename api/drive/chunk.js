@@ -1,7 +1,7 @@
 // Passes one slice of a file to its Google Drive upload session. A serverless
 // host caps a request body at about 4.5 MB, so the browser sends a video in
 // chunks that are small enough to pass.
-import { settings, canStore, readConnection, uploadChunk } from '../_drive.js';
+import { settings, canStore, readConnection, uploadChunk, finishUpload } from '../_drive.js';
 
 export const config = { api: { bodyParser: false } };
 
@@ -37,6 +37,13 @@ export default async function handler(req, res) {
       req.headers['content-range'],
       file
     );
+    if (result.id) {
+      // The slice that completed the file shares it, so the browser does not
+      // wait on another function call to hear where the file lives
+      const url = await finishUpload(result.id, req.headers['content-type'] || '');
+      res.status(200).json({ ...result, url });
+      return;
+    }
     res.status(200).json(result);
   } catch (error) {
     res.status(502).json({ error: error.message || 'Google Drive upload failed' });

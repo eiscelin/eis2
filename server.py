@@ -8,6 +8,7 @@ import mimetypes
 import email.utils
 import re
 import shutil
+import threading
 import time
 import urllib.request
 import urllib.parse
@@ -122,6 +123,27 @@ _drive_states = {}
 # a fresh token for every range the player asks for
 _drive_token_cache = {'token': '', 'refresh': '', 'expires': 0.0}
 
+# The browser sends a file straight to Drive; this server only steps in for a
+# slice that could not go that way. Drive wants a slice to be a multiple of
+# 256 KB unless it is the last one, so the size is one too.
+DRIVE_CHUNK_BYTES = 8 * 1024 * 1024
+
+# One lock per upload session, so a second slice waits for its turn instead of
+# being refused by Drive for starting past the bytes Drive has
+_drive_locks = {}
+_drive_locks_guard = threading.Lock()
+
+
+def drive_session_lock(session):
+    now = time.time()
+    with _drive_locks_guard:
+        for key in [k for k, v in _drive_locks.items() if now - v[1] > 1800]:
+            _drive_locks.pop(key, None)
+        entry = _drive_locks.get(session)
+        entry = (entry[0] if entry else threading.Lock(), now)
+        _drive_locks[session] = entry
+        return entry[0]
+
 
 def google_oauth_settings():
     """Client id and secret of the Google Cloud OAuth client, once configured."""
@@ -235,6 +257,31 @@ def drive_error_message(error):
     if detail == 'invalid_grant':
         return 'The Google Drive connection has expired — reconnect it in Admin > Storage'
     return data.get('error_description') or 'Google Drive upload failed'
+
+
+def drive_upload_offset(session, total):
+    """How many bytes Drive already holds for a session.
+
+    A slice the browser sent straight to Drive can arrive while its answer is
+    lost on the way back; asking Drive where the upload stands keeps that slice
+    from being sent again, which Drive would refuse.
+    """
+    probe = urllib.request.Request(
+        session, data=b'',
+        headers={'Content-Range': 'bytes */%d' % int(total or 0)},
+        method='PUT'
+    )
+    try:
+        with urllib.request.urlopen(probe, timeout=60) as res:
+            return int(total or 0) if res.status == 200 else 0
+    except urllib.error.HTTPError as e:
+        if e.code == 308:
+            match = re.match(r'bytes=0-(\d+)', e.headers.get('Range') or '')
+            if match:
+                return int(match.group(1)) + 1
+        return 0
+    except Exception:
+        return 0
 
 
 def drive_start_upload(filename, content_type, length):
@@ -441,7 +488,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:
             return self.send_json(502, {'error': str(e)})
-        return self.send_json(200, {'session': url, 'type': content_type})
+        return self.send_json(200, {
+            'session': url,
+            'type': content_type,
+            'chunk': DRIVE_CHUNK_BYTES
+        })
 
     def drive_chunk_request(self):
         """One slice of a file, passed on to the upload session Drive handed out."""
@@ -453,27 +504,46 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         length = int(self.headers.get('Content-Length') or 0)
         if length <= 0:
             return self.send_json(400, {'error': 'No file received'})
+        # The body is taken off the socket before the slice waits its turn, so the
+        # next slice from the browser keeps arriving while this one goes to Drive
         data = self.rfile.read(length)
         headers = {'Content-Type': self.headers.get('Content-Type') or 'application/octet-stream'}
         if self.headers.get('Content-Range'):
             headers['Content-Range'] = self.headers['Content-Range']
         put = urllib.request.Request(session, data=data, headers=headers, method='PUT')
-        try:
-            with urllib.request.urlopen(put, timeout=180) as res:
-                body = res.read().decode()
-        except urllib.error.HTTPError as e:
-            # 308 is Drive saying "send the next slice", not a failure
-            if e.code == 308:
-                return self.send_json(200, {'ok': True})
-            return self.send_json(502, {'error': drive_error_message(e)})
-        except Exception as e:
-            return self.send_json(502, {'error': str(e)})
+        # Drive only takes the bytes at the offset it already holds, so a
+        # session's slices go to it one at a time, in the order they were sent
+        with drive_session_lock(session):
+            try:
+                with urllib.request.urlopen(put, timeout=180) as res:
+                    body = res.read().decode()
+            except urllib.error.HTTPError as e:
+                # 308 is Drive saying "send the next slice", not a failure
+                if e.code == 308:
+                    return self.send_json(200, {'ok': True})
+                # Drive may already hold this slice, sent straight from the
+                # browser: say where the upload really stands
+                match = re.match(r'bytes (\d+)-\d+/(\d+)', self.headers.get('Content-Range') or '')
+                if match:
+                    held = drive_upload_offset(session, match.group(2))
+                    if held > int(match.group(1)):
+                        return self.send_json(409, {'offset': held})
+                return self.send_json(502, {'error': drive_error_message(e)})
+            except Exception as e:
+                return self.send_json(502, {'error': str(e)})
         try:
             payload = json.loads(body or '{}')
         except Exception:
             payload = {}
         if payload.get('id'):
-            return self.send_json(200, {'id': payload['id']})
+            # The file is whole: share it here, so the browser does not wait on
+            # one more round trip to hear where it lives
+            content_type = headers['Content-Type']
+            try:
+                url = drive_finish_upload(payload['id'], content_type)
+            except Exception:
+                return self.send_json(200, {'id': payload['id']})
+            return self.send_json(200, {'id': payload['id'], 'url': url})
         return self.send_json(200, {'ok': True})
 
     def drive_finish_request(self):
