@@ -160,7 +160,12 @@ function fbVideoPoster(url, width) {
   // has no frame to give: Drive's own thumbnail for the same file does, so the
   // card still shows a picture instead of a black box until it is played
   const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(clean);
-  if (drive) return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (width || 720);
+  if (drive) {
+    // Google's preview of a clip is only about 440px wide; asking for more hands
+    // back the full-size still instead, which is ten times the bytes
+    const w = Math.min(width || 720, 440);
+    return 'https://lh3.googleusercontent.com/d/' + drive[1] + '=w' + w;
+  }
   const match = /^(https:\/\/res\.cloudinary\.com\/[^/]+\/video\/upload\/)(?:[^/]+\/)?([^/]+)$/.exec(clean);
   if (!match) return '';
   const name = match[2].replace(/\.[a-z0-9]+$/i, '') + '.jpg';

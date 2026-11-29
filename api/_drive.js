@@ -67,7 +67,12 @@ export async function readConnection() {
   }
 }
 
+// The token already fetched, so a player asking for the next range of a clip
+// does not wait on a Supabase read and a token exchange first
+let tokenCache = { token: '', expiresAt: 0 };
+
 export async function saveConnection(connection) {
+  tokenCache = { token: '', expiresAt: 0 };
   await supabaseRequest('storage_connections?on_conflict=provider', {
     method: 'POST',
     headers: { Prefer: 'resolution=merge-duplicates' },
@@ -76,6 +81,7 @@ export async function saveConnection(connection) {
 }
 
 export async function clearConnection() {
+  tokenCache = { token: '', expiresAt: 0 };
   if (!canStore()) return;
   try {
     await supabaseRequest('storage_connections?provider=eq.google', { method: 'DELETE' });
@@ -101,6 +107,7 @@ export async function tokenRequest(payload) {
 
 // A fresh access token from the stored refresh token, or null when not connected.
 export async function accessToken() {
+  if (tokenCache.token && tokenCache.expiresAt > Date.now()) return tokenCache.token;
   const cfg = settings();
   if (!cfg) return null;
   const { refresh_token: refreshToken } = await readConnection();
@@ -112,6 +119,11 @@ export async function accessToken() {
       refresh_token: refreshToken,
       grant_type: 'refresh_token'
     });
+    if (data.access_token) {
+      // An hour's token, dropped five minutes early so it never expires mid-play
+      const life = Math.max(60, (Number(data.expires_in) || 3600) - 300);
+      tokenCache = { token: data.access_token, expiresAt: Date.now() + life * 1000 };
+    }
     return data.access_token || null;
   } catch (error) {
     // Revoked or expired: forget the dead connection so the card offers a new one

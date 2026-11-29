@@ -41,7 +41,10 @@ Every photo, video and chat file is stored in the owner's connected Google Drive
 no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
 connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
 connected". Media is served back through `/api/drive/media/<id>`; photos are shown
-through Drive's own thumbnail (`sz=w<width>`).
+through Drive's own thumbnail (`sz=w<width>`). A clip's card picture is asked for
+at most 440px wide (`lh3.googleusercontent.com/d/<id>=w440`): Google's preview of
+a video is only about that wide, and asking for 720 hands back the 660 KB
+full-size still instead of a 60 KB one.
 
 A hosted serverless function refuses a request body over 4.5 MB, so a file over
 4 MB never travels through the API: `js/gdrive.js` opens a Drive upload session
