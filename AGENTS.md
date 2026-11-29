@@ -8,13 +8,22 @@ docker compose -f docker-compose.base44.yml up -d
 ```
 The web entry point is served on host port 3000.
 
-## Same experience on every device
-Every phone gets the same layout, effects and animations — no device reports a
-"lite" mode any more. Performance comes from work that is invisible to the member
-and the same everywhere: lazy images and `async` decoding, video posters with no
-download until play, and `js/video-visibility.js` stopping clips that leave the
-screen. `js/device-profile.js` now only caps the requested image/video width on
-small phones; keep new effects out of any per-device branch.
+## One experience on every device — never reintroduce per-device branches
+Every phone gets the same layout, effects, animations and video behaviour. There is
+no "lite" mode and nothing reads the device: no `deviceMemory`, `hardwareConcurrency`,
+`connection.effectiveType`, `saveData`, no `DeviceProfile`, no `fb-lite` /
+`fb-perf-*` classes, no adaptive stylesheet or media script. This rule replaces the
+earlier device-adaptive request and outranks it in any later work: if a future change
+or a merged branch brings those files, classes or checks back, remove them again
+instead of keeping them.
+
+Performance comes from work that is invisible and the same everywhere: lazy images
+and `async` decoding, Cloudinary `w_`/`q_auto` copies sized to the slot, video
+posters with no download until play, and `js/video-visibility.js` stopping clips that
+leave the screen.
+
+`sh tools/check-no-device-branches.sh` fails when per-device branching reappears; run
+it before merging a branch that touches media, effects or the stylesheets.
 
 ## Notes
 - No build step, no dependencies, no secrets required.
