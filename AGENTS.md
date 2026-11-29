@@ -8,21 +8,25 @@ docker compose -f docker-compose.base44.yml up -d
 ```
 The web entry point is served on host port 3000.
 
-## Performance — the same on every device
-Nothing branches on the device's hardware, memory or connection: `deviceMemory`,
-`hardwareConcurrency`, `saveData` and `effectiveType` are never read, so a cheap
-Android gets the same feed, the same glass blur, the same photos and the same video
-handling as a flagship. `fbImageUrl` / `fbVideoUrl` / `fbVideoPoster` in
-`js/pages/shared.js` size each photo and clip to the slot it fills; a slot narrower
-than 700px asks for 960px photos and 720px clips because that is all the column can
-show, not because of the device.
+## Device-adaptive layer
+`js/device-profile.js` loads before the first paint, reads `hardwareConcurrency`,
+`deviceMemory` and `connection` (`effectiveType` 2g/3g, `saveData`), and marks a weak
+phone with `fb-lite` on `<html>`. On a weak phone the app:
 
-Two behaviours key on what is on screen or whether the tab is visible, never on the
-device:
-- `reactionCardWatched` in `js/posts.js` gives no reaction/rotor turn to a card a
-  screen or more away, or in a hidden tab;
-- `js/video-visibility.js` plays only a clip that is on screen, and stops non-ad clips
-  when the tab is hidden.
+- drops every live glass blur — `css/facebook.css` turns `--fb-glass-blur` off and
+  removes `backdrop-filter` from all elements under `html.fb-lite`;
+- asks for 640px photos and 720px clips (instead of 1200/960) through
+  `DeviceProfile.imageWidth` / `videoWidth` in `js/pages/shared.js` — the Drive
+  thumbnail of a photo, and the Cloudinary copies older posts still point at;
+- gives no reaction/rotor turn to a card a screen or more away, or in a hidden tab
+  (`reactionCardWatched` in `js/posts.js`);
+- stops every non-ad clip when the tab is hidden (`js/video-visibility.js`).
+
+`js/device-profile.js` also exposes `lite`, `slowNet`, `memory` and `cores`; a new
+heavy effect should read the profile instead of branching on the device itself.
+Verify a weak phone by re-running `/js/device-profile.js` with the navigator stubbed
+(2 GB, 2 cores): `imageWidth(1200)` → 640, `videoWidth(960)` → 720, and no element
+keeps a `backdrop-filter`.
 
 ## Storage — Google Drive only
 Every photo, video and chat file is stored in the owner's connected Google Drive:
