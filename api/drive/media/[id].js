@@ -3,6 +3,10 @@
 // with the browser's Range requests intact and the file can be played at once.
 import { accessToken } from '../../_drive.js';
 
+// The fallback for a clip Google's own link refused: the bytes then pass
+// through here, so the function is given time to stream a whole one
+export const config = { maxDuration: 60 };
+
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.status(405).json({ error: 'Method not allowed' });
@@ -26,6 +30,7 @@ export default async function handler(req, res) {
 
   const headers = { Authorization: 'Bearer ' + token };
   if (req.headers.range) headers.Range = req.headers.range;
+  if (req.headers['if-range']) headers['If-Range'] = req.headers['if-range'];
   const upstream = await fetch(
     'https://www.googleapis.com/drive/v3/files/' + id + '?alt=media',
     { headers }

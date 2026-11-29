@@ -142,6 +142,11 @@ function fbImageUrl(url, width) {
 // before the first frame plays
 function fbVideoUrl(url, width) {
   const src = String(url || '');
+  // A clip kept in Drive plays straight from Google, the way a photo already
+  // does: the bytes arrive at full speed and a long clip is never cut off by
+  // the app server's time limit, which is what left a post loading forever
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
+  if (drive) return fbDrivePlayUrl(drive[1]);
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
   let w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
@@ -151,6 +156,26 @@ function fbVideoUrl(url, width) {
   const params = 'q_auto,f_auto' + (w ? ',c_limit,w_' + w : '');
   return src.replace('/video/upload/', '/video/upload/' + params + '/');
 }
+
+// Where a stored clip is played from: Google's own download address, which
+// answers the browser's Range requests directly
+function fbDrivePlayUrl(id) {
+  return 'https://drive.usercontent.google.com/download?id=' + id + '&export=download&confirm=t';
+}
+
+// Google's address needs the file to be shared by link. If it ever refuses one,
+// the app's own server is asked instead, which reaches the file with the
+// owner's own account, so the post still plays.
+document.addEventListener('error', event => {
+  const el = event.target;
+  if (!el || el.tagName !== 'VIDEO' || el.dataset.fbDriveFallback) return;
+  const match = /^https:\/\/drive\.usercontent\.google\.com\/download\?id=([A-Za-z0-9_-]+)/.exec(el.currentSrc || el.src || '');
+  if (!match) return;
+  el.dataset.fbDriveFallback = '1';
+  const wasPlaying = !el.paused || el.autoplay;
+  el.src = '/api/drive/media/' + match[1];
+  if (wasPlaying) el.play().catch(() => {});
+}, true);
 
 // A still frame of a Cloudinary video, so a card shows its picture at once and
 // nobody downloads a clip just to look at it

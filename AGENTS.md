@@ -49,8 +49,12 @@ the same three routes, so a change there must be made in both. There is no Cloud
 or R2 path any more — no upload preset, no bucket keys, and `/config.js` exposes only
 the Supabase values. Drive must be connected in Admin > Storage, otherwise an upload
 fails with "Google Drive is not connected"; without that connection the upload path
-cannot be exercised in the sandbox at all. Media is served back through `/api/drive/media/<id>`; photos are shown
-through Drive's own thumbnail (`sz=w<width>`). Older posts still point at
+cannot be exercised in the sandbox at all. Photos are shown through Drive's own thumbnail (`sz=w<width>`). A clip is played
+straight from Google (`fbDrivePlayUrl`, Drive's download address, which answers the
+browser's Range requests itself) — streaming it through `/api/drive/media/<id>` cut
+the file off at the serverless time limit, so a post sat loading forever. That route
+stays as the fallback: a video whose Google address errors is swapped to it by the
+`error` listener in `js/pages/shared.js`. Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.
 
