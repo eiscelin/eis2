@@ -166,39 +166,40 @@ async function driveError(res) {
   return (data.error && data.error.message) || 'Google Drive upload failed';
 }
 
-// Resumable upload into the connected Drive, then share it by link.
-export async function uploadToDrive(buffer, contentType, filename) {
+// Opens a resumable upload session with Drive and answers its address. The
+// browser is handed that address, so a 99 MB video goes straight to Google:
+// a serverless function's small request limit never applies, and the bytes
+// cross the network once instead of twice.
+export async function createUploadSession(contentType, filename, size) {
   const token = await accessToken();
   if (!token) throw new Error('Google Drive is not connected');
+  const headers = {
+    Authorization: 'Bearer ' + token,
+    'Content-Type': 'application/json; charset=UTF-8',
+    'X-Upload-Content-Type': contentType
+  };
+  if (size) headers['X-Upload-Content-Length'] = String(size);
   const start = await fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
     {
       method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json; charset=UTF-8',
-        'X-Upload-Content-Type': contentType,
-        'X-Upload-Content-Length': String(buffer.length)
-      },
+      headers,
       body: JSON.stringify({ name: safeFilename(filename, contentType), mimeType: contentType })
     }
   );
   if (!start.ok) throw new Error(await driveError(start));
   const uploadUrl = start.headers.get('location');
   if (!uploadUrl) throw new Error('Google Drive did not accept the upload');
+  return { uploadUrl };
+}
 
-  const put = await fetch(uploadUrl, {
-    method: 'PUT',
-    headers: { 'Content-Type': contentType },
-    body: buffer
-  });
-  if (!put.ok) throw new Error(await driveError(put));
-  const file = await put.json().catch(() => ({}));
-  if (!file.id) throw new Error('Google Drive did not return the file');
-
-  // Anyone with the link can open it, so a post keeps showing its picture
+// Shares the uploaded file by link, so a post keeps showing its picture, and
+// answers where the app should show it.
+export async function publishUpload(fileId, contentType) {
+  const token = await accessToken();
+  if (!token) throw new Error('Google Drive is not connected');
   try {
-    await fetch('https://www.googleapis.com/drive/v3/files/' + file.id + '/permissions', {
+    await fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '/permissions', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ role: 'reader', type: 'anyone' })
@@ -206,5 +207,5 @@ export async function uploadToDrive(buffer, contentType, filename) {
   } catch {
     /* the file still uploads; only the public link is missing */
   }
-  return drivePublicUrl(file.id, contentType);
+  return drivePublicUrl(fileId, contentType);
 }

@@ -48,6 +48,14 @@ through Drive's own thumbnail (`sz=w<width>`). Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.
 
+On Vercel a serverless function cannot carry a 99 MB body, so
+`/api/drive/upload/start` (`api/drive/upload/start.js`) opens the resumable
+session and hands the browser Drive's own upload address; `js/gdrive.js`
+(`driveDirectUpload`) then sends the file straight to Google in 8 MB steps and
+calls `/api/drive/upload/finish` to share it. The sandbox server keeps its own
+proxy protocol (`/start`, `/chunk`, `/finish`), which the same client uses when
+`start` answers with an id instead of an address.
+
 ### Drive sign-in callback
 The callback is `<origin>/oauth/google/callback`. On a host that changes per
 release (Vercel preview URLs) set `PUBLIC_APP_URL` to the one fixed address, e.g.
