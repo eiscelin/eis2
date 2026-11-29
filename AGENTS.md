@@ -38,7 +38,7 @@ Verify a weak phone by re-running `/js/device-profile.js` with the navigator stu
 Every photo, video and chat file is stored in the owner's connected Google Drive:
 `js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which asks
 `/api/drive/session` for a resumable session, sends the file to `/api/drive/chunk` in
-3 MB pieces, and then calls `/api/drive/finish` to share the new file and get the
+4 MB pieces, and then calls `/api/drive/finish` to share the new file and get the
 address the app stores. The pieces are what make a 100 MB clip work: a single request
 body stops at 4.5 MB on Vercel (the old `/api/drive/upload` path, which failed with a
 413 past that), and Google's upload endpoint refuses the browser's preflight, so the

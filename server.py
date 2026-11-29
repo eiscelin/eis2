@@ -423,8 +423,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if length <= 0 or length > MAX_CHUNK_BYTES:
             return self.send_json(413, {'error': 'That piece is too large'})
         data = self.rfile.read(length)
-        if not google_oauth_settings() or not drive_state().get('refresh_token'):
-            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        # The session address is the credential, so a piece needs no lookups
         try:
             result = drive_send_chunk(
                 upload_url, data, self.headers.get('Content-Type') or 'application/octet-stream',
@@ -521,7 +520,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if value:
                     self.send_header(name, value)
             self.send_header('Accept-Ranges', 'bytes')
-            self.send_header('Cache-Control', 'public, max-age=3600')
+            # A stored file never changes, so the ranges the player has are kept
+            self.send_header('Cache-Control', 'public, max-age=86400, immutable')
+            for name in ('ETag', 'Last-Modified'):
+                value = upstream.headers.get(name)
+                if value:
+                    self.send_header(name, value)
             self.end_headers()
             if self.command == 'HEAD':
                 return

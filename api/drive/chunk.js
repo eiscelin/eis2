@@ -1,7 +1,9 @@
 // Puts one piece of a file into an open Google Drive session. The browser sends
 // the file here in pieces smaller than the server's request body cap (4.5 MB on
-// Vercel), so a clip anywhere under the app's 100 MB limit uploads.
-import { settings, canStore, readConnection, sendChunk, isDriveSessionUrl } from '../_drive.js';
+// Vercel), so a clip anywhere under the app's 100 MB limit uploads. The session
+// address is the credential, so a piece costs one request and no lookups — a
+// phone uploads at the speed of its own uplink.
+import { sendChunk, isDriveSessionUrl } from '../_drive.js';
 
 // A piece arrives over a phone's uplink and is passed on to Google, so the
 // function is given more than the 10 second default
@@ -10,11 +12,6 @@ export const config = { api: { bodyParser: false, sizeLimit: '8mb' }, maxDuratio
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method not allowed' });
-    return;
-  }
-  const connection = settings() && canStore() ? await readConnection() : {};
-  if (!connection.refresh_token) {
-    res.status(501).json({ error: 'Google Drive is not connected' });
     return;
   }
 

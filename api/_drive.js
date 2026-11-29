@@ -55,13 +55,26 @@ async function supabaseRequest(path, init = {}) {
   return text ? JSON.parse(text) : null;
 }
 
+// A warm function keeps what it just looked up. A playing clip asks for a new
+// range every few seconds and an upload sends a piece every few megabytes, so a
+// database lookup and an OAuth round trip before each of those is what made
+// both feel slow.
+let connectionCache = { row: null, at: 0 };
+let tokenCache = { token: '', refresh: '', expires: 0 };
+const CONNECTION_TTL_MS = 60000;
+
 export async function readConnection() {
   if (!canStore()) return {};
+  if (connectionCache.row && Date.now() - connectionCache.at < CONNECTION_TTL_MS) {
+    return connectionCache.row;
+  }
   try {
     const rows = await supabaseRequest(
       'storage_connections?provider=eq.google&select=refresh_token,email'
     );
-    return rows && rows[0] ? rows[0] : {};
+    const row = rows && rows[0] ? rows[0] : {};
+    connectionCache = { row, at: Date.now() };
+    return row;
   } catch {
     return {};
   }
@@ -73,9 +86,13 @@ export async function saveConnection(connection) {
     headers: { Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify({ provider: 'google', ...connection })
   });
+  connectionCache = { row: null, at: 0 };
+  tokenCache = { token: '', refresh: '', expires: 0 };
 }
 
 export async function clearConnection() {
+  connectionCache = { row: null, at: 0 };
+  tokenCache = { token: '', refresh: '', expires: 0 };
   if (!canStore()) return;
   try {
     await supabaseRequest('storage_connections?provider=eq.google', { method: 'DELETE' });
@@ -105,6 +122,9 @@ export async function accessToken() {
   if (!cfg) return null;
   const { refresh_token: refreshToken } = await readConnection();
   if (!refreshToken) return null;
+  if (tokenCache.token && tokenCache.refresh === refreshToken && tokenCache.expires > Date.now()) {
+    return tokenCache.token;
+  }
   try {
     const data = await tokenRequest({
       client_id: cfg.clientId,
@@ -112,8 +132,14 @@ export async function accessToken() {
       refresh_token: refreshToken,
       grant_type: 'refresh_token'
     });
-    return data.access_token || null;
+    const token = data.access_token || null;
+    if (token) {
+      const seconds = Math.max(60, (Number(data.expires_in) || 3600) - 120);
+      tokenCache = { token, refresh: refreshToken, expires: Date.now() + seconds * 1000 };
+    }
+    return token;
   } catch (error) {
+    tokenCache = { token: '', refresh: '', expires: 0 };
     // Revoked or expired: forget the dead connection so the card offers a new one
     if (error.status === 400 || error.status === 401) await clearConnection();
     throw error;

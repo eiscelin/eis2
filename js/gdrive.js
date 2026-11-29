@@ -3,7 +3,7 @@
 // a phone photo or clip under the app's 100 MB limit then never has to fit in a
 // single request body, which stops at a few megabytes. Returns '' when Google
 // Drive is not connected, so the caller can say so.
-var GDRIVE_CHUNK = 3 * 1024 * 1024;   // under the server's request body cap
+var GDRIVE_CHUNK = 4 * 1024 * 1024;   // under the server's 4.5 MB request body cap
 
 function gdriveJson(text) {
   try { return JSON.parse(text || '{}'); } catch { return {}; }
