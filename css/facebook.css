@@ -1633,22 +1633,22 @@ a.fb-person-img:hover { filter: brightness(1.1); }
     display: flex; flex-direction: column; align-items: center; gap: 0.2rem;
     padding: 0.3rem 0.15rem;
     background: none; border-radius: 12px;
-    color: var(--fb-text);
+    color: #facc15;
     font-size: 0.73rem; font-weight: 700;
     letter-spacing: 0.01em;
     text-decoration: none;
   }
   .fb-bottom-item .ico {
     font-size: 1.72rem; line-height: 1.05;
-    color: #a78bfa;
+    color: #facc15;
     filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
   }
-  .fb-bottom-item.active .ico { color: var(--fb-blue-hover); }
+  .fb-bottom-item.active .ico { color: #fde047; }
   .fb-bottom-item span:last-child {
     max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     opacity: 0.86;
   }
-  .fb-bottom-item.active { color: var(--fb-blue-hover); }
+  .fb-bottom-item.active { color: #fde047; }
   .fb-bottom-item.active span:last-child { opacity: 1; }
   .fb-bottom-item.active .ico { transform: scale(1.12); }
   /* The open section sits in its own pane: a soft wash, never a bright slab */
