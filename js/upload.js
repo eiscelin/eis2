@@ -37,10 +37,20 @@ function uploadRequest({ url, method, headers, body, onProgress }) {
   });
 }
 
-// The one way the app stores a file. Throws when Drive is not connected, so the
-// form can say so instead of pretending the file was saved.
+// The one way the app stores a file: the owner's Drive first, Cloudinary as the
+// fallback when Drive is not connected or refuses the file. Throws when neither
+// can take it, so the form can say so instead of pretending the file was saved.
 async function uploadMedia(blob, onProgress) {
-  const url = await gdriveUpload(blob, onProgress);
-  if (!url) throw new Error('Google Drive is not connected — connect it in Admin > Storage');
-  return url;
+  let driveError = null;
+  try {
+    const url = await gdriveUpload(blob, onProgress);
+    if (url) return url;
+  } catch (e) {
+    driveError = e;
+  }
+  try {
+    return await cloudinaryUpload(blob, onProgress);
+  } catch (e) {
+    throw driveError || e;
+  }
 }

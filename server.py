@@ -538,7 +538,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def serve_config(self, head=False):
         config = {
             'SUPABASE_URL': os.environ.get('SUPABASE_URL', ''),
-            'SUPABASE_ANON_KEY': os.environ.get('SUPABASE_ANON_KEY', '')
+            'SUPABASE_ANON_KEY': os.environ.get('SUPABASE_ANON_KEY', ''),
+            # Unsigned upload preset: public by design, so the browser can upload
+            # straight to Cloudinary when Drive is not connected
+            'CLOUDINARY_CLOUD_NAME': os.environ.get('CLOUDINARY_CLOUD_NAME', ''),
+            'CLOUDINARY_UPLOAD_PRESET': os.environ.get('CLOUDINARY_UPLOAD_PRESET', ''),
+            'CLOUDINARY_CLOUD_NAME_BACKUP': os.environ.get('CLOUDINARY_CLOUD_NAME_BACKUP', ''),
+            'CLOUDINARY_UPLOAD_PRESET_BACKUP': os.environ.get('CLOUDINARY_UPLOAD_PRESET_BACKUP', '')
         }
         body = f'window.APP_CONFIG = {json.dumps(config)};'.encode()
         self.send_response(200)

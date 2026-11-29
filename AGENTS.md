@@ -37,8 +37,11 @@ Verify a weak phone by re-running `/js/device-profile.js` with the navigator stu
 ## Storage — Google Drive only
 Every photo, video and chat file is stored in the owner's connected Google Drive:
 `js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which posts it to
-`/api/drive/upload`. There is no Cloudinary or R2 path any more — no upload preset,
-no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
+`/api/drive/upload`. When Drive is not connected or refuses the file, `uploadMedia`
+falls back to `js/cloudinary.js`, which uploads straight from the browser to
+Cloudinary with the unsigned preset (primary, then the backup account) exposed by
+`/config.js`; Cloudinary's CDN then plays the clip back through `fbVideoUrl`.
+There is no R2 path any more — no bucket keys. Drive must be
 connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
 connected". Media is served back through `/api/drive/media/<id>`; photos are shown
 through Drive's own thumbnail (`sz=w<width>`). A clip's card picture is asked for
@@ -53,8 +56,8 @@ Drive, then asks `POST /api/drive/finish` to share the file and return the
 address the app shows. Both routes live in `api/drive/` for the Vercel
 deployment and in `server.py` for a plain host; photos and small files keep the
 single `/api/drive/upload` request. Older posts still point at
-`res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
-nothing new is ever uploaded there.
+`res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those;
+new files land there only through the Cloudinary fallback in `js/cloudinary.js`.
 
 ## Notes
 - No build step, no dependencies, no secrets required.

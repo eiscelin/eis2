@@ -284,7 +284,10 @@ window.GroupChat = (function () {
       </a>`;
     }
     if (message.attachment_type === 'video') {
-      return `<video class="chat-attachment-video" src="${safe}" controls playsinline preload="metadata"></video>`;
+      // A Cloudinary clip is played at the thread's width with a still frame,
+      // so a phone starts it at once instead of pulling the full-size file
+      const poster = fbVideoPoster(url, 720);
+      return `<video class="chat-attachment-video" src="${fbEscape(fbVideoUrl(url, 720))}"${poster ? ` poster="${fbEscape(poster)}"` : ''} controls playsinline preload="metadata"></video>`;
     }
     return `<a class="chat-attachment-file" href="${safe}" target="_blank" rel="noopener noreferrer" download="${fbEscape(name)}">
       <span class="chat-attachment-ico" aria-hidden="true">📄</span>
