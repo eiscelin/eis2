@@ -4,6 +4,15 @@ The whole site is one process: `server.py` serves `index.html`, `css/`, `js/` an
 the `/api/drive/...` endpoints, and talks to Google Drive. It uses the Python
 standard library only — no build step, no dependencies.
 
+## Why host it off Vercel
+
+On Vercel every uploaded byte crosses the CDN↔function boundary and is billed as
+Fast Origin Transfer (10 GB free, then $0.06/GB), so roughly a hundred 99 MB
+uploads exhaust the allowance — and one proxied play of the same clip costs the
+same again. On Render the process receives the upload directly: no CDN↔origin
+split, and the free workspace includes 100 GB of egress a month. Photos and clips
+are still served by Google itself, so the host carries uploads and pages only.
+
 ## Render (blueprint)
 
 1. Push this repository, then in Render choose **New > Blueprint** and pick the
@@ -16,6 +25,8 @@ standard library only — no build step, no dependencies.
    `https://<service>.onrender.com/oauth/google/callback` to the OAuth client's
    authorised redirect URIs.
 4. Open the site, sign in, and connect Drive in **Admin > Storage**.
+5. Confirm with `https://<service>.onrender.com/api/drive/status`: it should answer
+   `"connected": true` and show the same callback you registered in step 3.
 
 The service needs a disk (`/data` in `render.yaml`) because `server.py` keeps the
 Drive connection in a file at `DRIVE_STATE_PATH`. Without it the connection is
