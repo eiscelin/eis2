@@ -8,31 +8,31 @@ docker compose -f docker-compose.base44.yml up -d
 ```
 The web entry point is served on host port 3000.
 
-## Device-adaptive layer — one paint detail only
-`js/device-profile.js` loads before the first paint, reads `hardwareConcurrency`,
-`deviceMemory` and `connection` (`effectiveType` 2g/3g, `saveData`), and marks a weak
-phone with `fb-lite` on `<html>`. The ONLY thing that changes with the device is the
-live glass blur: `css/facebook.css` turns `--fb-glass-blur` off and removes
-`backdrop-filter` from every element under `html.fb-lite`.
+## Same performance on every device
+Nothing reads the phone's specs or connection any more: a cheap Android and a
+flagship get the same markup, the same CSS and the same bytes, and that one path is
+the fast one. `scripts/perf-guard.py` fails the build if device sniffing, a live
+backdrop blur or an autoplaying feed clip comes back.
 
-On a weak phone the media is also asked for smaller, the same standard as the ads
-branch: `DeviceProfile.imageWidth` caps a photo at 640px and `videoWidth` caps a clip
-at 720px, applied in `fbImageUrl` / `fbVideoUrl` / `fbVideoPoster`
-(`js/pages/shared.js`) — including the Drive thumbnail width. A strong device keeps
-the full slot width. Reaction clips stay at 160px and reaction faces at 96px in
-`js/reactions.js`: they are drawn in a tiny slot, and a big clip there is what makes
-a feed crawl on a phone.
-
-Two behaviours key on what is on screen or whether the tab is visible, never on the
-device:
+- **No live backdrop blur.** `--fb-glass-blur`, `--fb-blur-chip` and
+  `--fb-blur-pill` are `none` in `css/facebook.css`, so a cheap GPU is never asked
+  to re-blur a pane while the feed scrolls or a video plays. The panes keep their
+  fill, edges and glints.
+- **Media at the slot's size.** `fbImageUrl` / `fbVideoUrl` / `fbVideoPoster`
+  (`js/pages/shared.js`) ask for what the card shows and never wider than a phone
+  column (960px photo, 720px clip), including the Drive thumbnail width. Reaction
+  clips stay at 160px and faces at 96px (`js/reactions.js`) — a big clip in a tiny
+  slot is what makes a feed crawl.
+- **Playback.** A posted clip is `preload="none"` with a poster, and
+  `js/video-visibility.js` warms its head one screen before the member reaches it,
+  so the tap starts playing at once on any phone. It plays only a clip that is on
+  screen and stops non-ad clips when the tab is hidden.
 - `reactionCardWatched` in `js/posts.js` gives no reaction/rotor turn to a card a
-  screen or more away, or in a hidden tab;
-- `js/video-visibility.js` plays only a clip that is on screen, and stops non-ad clips
-  when the tab is hidden.
+  screen or more away, or in a hidden tab.
 
-Verify a weak phone by re-running `/js/device-profile.js` with the navigator stubbed
-(2 GB, 2 cores): `fb-lite` is added, `fbImageUrl(url, 1200)` still asks for 1200 and
-`fbVideoUrl(url, 960)` still for 960, and no element keeps a `backdrop-filter`.
+Verify on a phone viewport: a posted clip starts on the first tap without a
+spinner, `video.preload` becomes `auto` before the tap, and every element in the
+feed reports a computed `backdrop-filter` of `none`.
 
 ## Storage — Google Drive only
 Every photo, video and chat file is stored in the owner's connected Google Drive:

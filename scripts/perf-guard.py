@@ -34,29 +34,31 @@ def check(ok, message):
         errors.append(message)
 
 
-# 1. The two modules the performance rules depend on must stay loaded.
+# 1. The app behaves the same on every device: nothing reads the hardware or the
+#    connection to change what it shows, and the module that stops off-screen
+#    clips stays loaded.
 index = read("index.html")
-check("/js/device-profile.js" in index,
-      "index.html: device-profile.js must stay loaded — it is what marks a weak device")
+check("/js/device-profile.js" not in index,
+      "index.html: device-profile.js must not come back — every phone gets the same app")
 check("/js/video-visibility.js" in index,
       "index.html: video-visibility.js must stay loaded — it pauses clips that scroll out of view")
+for path in sorted((ROOT / "js").rglob("*.js")):
+    source = path.read_text(encoding="utf-8")
+    check("deviceMemory" not in source and "hardwareConcurrency" not in source,
+          f"{path.relative_to(ROOT)}: the app must not branch on device memory or cores")
 
-# 2. Every backdrop blur must come from a token that the lite override sets to
-#    none, so a weak device really ends up with no blur at all.
+# 2. No live backdrop blur anywhere: every backdrop-filter is none, or a token
+#    that is defined as none, so a cheap GPU is never asked to re-blur a pane.
 css = read("css/facebook.css")
-lite_block = re.search(r"html\.fb-lite\s*\{([^}]*)\}", css)
-lite = lite_block.group(1) if lite_block else ""
-check(bool(lite_block), "css/facebook.css: the html.fb-lite override block is gone")
-
 blur_values = [v.strip() for v in re.findall(r"backdrop-filter:\s*([^;]+);", css)]
 stray = [v for v in blur_values if v != "none" and not re.fullmatch(r"var\(--[\w-]+\)", v)]
 check(not stray,
-      "css/facebook.css: backdrop-filter must use a --fb-blur token, never a raw radius "
-      f"(found {', '.join(sorted(set(stray)))}) so weak devices can turn it off")
+      "css/facebook.css: backdrop-filter must be none or a --fb-blur token "
+      f"(found {', '.join(sorted(set(stray)))}) so no phone re-blurs the feed")
 
 for token in sorted({v[6:-1] for v in blur_values if v.startswith("var(--")}):
-    check(bool(re.search(rf"{re.escape(token)}\s*:\s*none", lite)),
-          f"css/facebook.css: html.fb-lite must set {token}: none")
+    check(bool(re.search(rf"{re.escape(token)}\s*:\s*none", css)),
+          f"css/facebook.css: {token} must be none — the app paints the same on every device")
 
 # 3. A video inside the feed waits for the member to play it: no autoplay and
 #    no eager buffering.

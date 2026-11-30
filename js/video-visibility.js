@@ -59,10 +59,30 @@ window.VideoVisibility = (function () {
     });
   }, { threshold: [0, 0.25, 0.5, 0.75, 0.9, 1] });
 
+  // A clip the member is about to reach starts coming down one screen early, so
+  // the tap finds its first frames already buffered instead of waiting on the
+  // network. Only clips near the viewport are warmed, so a feed of videos never
+  // buffers them all at once
+  function warm(video) {
+    if (isAd(video) || video.preload !== 'none' || video.dataset.warmed) return;
+    video.dataset.warmed = '1';
+    video.preload = 'auto';
+    video.load();
+  }
+
+  const nearby = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      nearby.unobserve(entry.target);
+      warm(entry.target);
+    });
+  }, { rootMargin: '100% 0px' });
+
   function watch(video) {
     if (!video || video.tagName !== 'VIDEO' || isAd(video) || watched.has(video)) return;
     watched.add(video);
     observer.observe(video);
+    nearby.observe(video);
   }
 
   function scan(root) {
@@ -97,17 +117,13 @@ window.VideoVisibility = (function () {
     });
   });
 
-  // A feed clip waits for the member, but the finger on the play control is
-  // already the answer: the head of the clip starts coming down then, so the
-  // first frame is there on the tap instead of a second after it
+  // A feed clip the member has not reached yet still warms when a finger lands
+  // on it, so the tap never waits on the network either way
   document.addEventListener('pointerdown', event => {
     const video = event.target && event.target.closest ? event.target.closest('video') : null;
-    if (!video || video.preload !== 'none' || isAd(video)) return;
     // Only a clip that has not started: one already played keeps its place
-    if (video.currentTime > 0 || video.dataset.warmed) return;
-    video.dataset.warmed = '1';
-    video.preload = 'auto';
-    video.load();
+    if (!video || video.currentTime > 0) return;
+    warm(video);
   }, true);
 
   // A clip started while it is off screen stops at once — an ad that ends after
