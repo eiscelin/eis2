@@ -139,8 +139,18 @@ function fbImageUrl(url, width) {
 // The same for a video: Cloudinary re-encodes it at the width the card shows
 // and at automatic quality, so a phone pulls a fraction of the original bytes
 // before the first frame plays
+//
+// A clip kept in Drive is shared with anyone who has the link, so Google's own
+// download address can hand the bytes to the player: the app carries none of
+// them. video-visibility.js puts the app route back when a player refuses it
+function fbDriveVideoUrl(id) {
+  return 'https://drive.usercontent.google.com/download?id=' + id + '&export=download&confirm=t';
+}
+
 function fbVideoUrl(url, width) {
   const src = String(url || '');
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
+  if (drive) return fbDriveVideoUrl(drive[1]);
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
   let w = width;

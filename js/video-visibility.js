@@ -106,6 +106,21 @@ window.VideoVisibility = (function () {
     if (video && video.tagName === 'VIDEO') syncCards(video);
   }, true);
 
+  // Google's own download address is not always accepted by a player. A clip it
+  // refuses comes back through the app's route instead, which streams the same
+  // file, so the video plays whichever address the browser takes
+  document.addEventListener('error', event => {
+    const video = event.target;
+    if (!video || video.tagName !== 'VIDEO') return;
+    const direct = /^https:\/\/drive\.usercontent\.google\.com\/download\?id=([A-Za-z0-9_-]+)/.exec(
+      String(video.getAttribute('src') || '')
+    );
+    if (!direct) return;
+    video.src = '/api/drive/media/' + direct[1];
+    if (video.dataset.warmed) video.preload = 'auto';
+    video.load();
+  }, true);
+
   // A hidden tab has nobody watching it: every clip that is not an ad stops, so
   // a phone in a pocket is not decoding video and spending its battery
   document.addEventListener('visibilitychange', () => {

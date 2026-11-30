@@ -43,8 +43,11 @@ committed it, so a 99 MB phone video costs a few MB of server memory and a dropp
 connection resumes from the last committed chunk instead of starting over. There is no Cloudinary or R2 path any more — no upload preset,
 no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
 connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
-connected". Media is served back through `/api/drive/media/<id>`; photos are shown
-through Drive's own thumbnail (`sz=w<width>`). Older posts still point at
+connected". Photos are shown through Drive's own thumbnail (`sz=w<width>`), and a
+clip plays from Google's own download address (`fbDriveVideoUrl`), so the app
+carries none of a video's bytes; `/api/drive/media/<id>` is the fallback that
+`js/video-visibility.js` switches to when a player refuses that address. Older
+posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.
 
