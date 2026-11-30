@@ -126,6 +126,18 @@ window.VideoVisibility = (function () {
     warm(video);
   }, true);
 
+  // A tap on the clip starts it, whatever the browser's own player makes of the
+  // click: the member asked for the video, so it plays
+  document.addEventListener('click', event => {
+    const video = event.target && event.target.closest ? event.target.closest('video.fb-post-media-el') : null;
+    if (!video || !video.paused || isAd(video)) return;
+    // The browser's own play/pause bar sits along the bottom edge: a tap there
+    // is the player's, not ours, so pausing from it keeps working
+    const box = video.getBoundingClientRect();
+    if (event.clientY > box.bottom - 48) return;
+    video.play().catch(() => {});
+  }, true);
+
   // A clip started while it is off screen stops at once — an ad that ends after
   // the member scrolled away must not leave it playing unseen
   document.addEventListener('play', event => {

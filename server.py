@@ -720,9 +720,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             token = drive_access_token()
         except Exception:
-            return self.send_error(502)
+            token = None
+        # A clip is shared anyone-with-the-link, so Drive's own download can serve
+        # it when the app has no connection of its own (the preview) — the
+        # connected account's copy is still tried first when there is one
         if not token:
-            return self.send_error(404)
+            return self.serve_public_drive_media(file_id)
         for attempt in (0, 1):
             headers = {'Authorization': 'Bearer ' + token}
             if self.headers.get('Range'):
@@ -746,6 +749,33 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_error(e.code if e.code in (401, 403, 404) else 502)
             except Exception:
                 return self.send_error(502)
+        self.stream_drive_media(upstream)
+
+    def serve_public_drive_media(self, file_id):
+        """Drive's own download for a file shared with anyone who has the link.
+
+        Every file the app stores is shared that way, so a clip still plays when
+        the app has no connected account of its own — the preview keeps its own
+        callback and has none. Range requests pass straight through, so a phone
+        starts the clip at once instead of waiting for the whole file.
+        """
+        headers = {}
+        if self.headers.get('Range'):
+            headers['Range'] = self.headers.get('Range')
+        request = urllib.request.Request(
+            'https://drive.usercontent.google.com/download?id=%s&export=download'
+            % urllib.parse.quote(file_id),
+            headers=headers
+        )
+        try:
+            upstream = urllib.request.urlopen(request, timeout=60)
+        except urllib.error.HTTPError as e:
+            return self.send_error(e.code if e.code in (403, 404) else 502)
+        except Exception:
+            return self.send_error(502)
+        self.stream_drive_media(upstream)
+
+    def stream_drive_media(self, upstream):
         with upstream:
             self.send_response(upstream.status)
             self.send_header('Content-Type', upstream.headers.get('Content-Type') or 'application/octet-stream')
@@ -939,8 +969,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_config(head=True)
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
-            if DRIVE_UPSTREAM:
-                return self.relay_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static(head=True)
 
@@ -948,7 +976,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/config.js' or self.path.startswith('/config.js?'):
             return self.serve_config()
         path = self.path.split('?')[0]
-        if DRIVE_UPSTREAM and (path in DRIVE_RELAY_PATHS or DRIVE_MEDIA_PATH.match(path)):
+        if DRIVE_UPSTREAM and path in DRIVE_RELAY_PATHS:
             return self.relay_drive()
         if path == '/oauth/google/start':
             # Sign-in has to happen on the address Google holds the callback for
