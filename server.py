@@ -996,6 +996,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    os.chdir('/app')
+    # The folder this file sits in is the site, wherever it is deployed
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    # A host that hands the app its port (Render, Railway, Fly) keeps it; the
+    # sandbox container listens on 80
+    port = int(os.environ.get('PORT') or 80)
     # Threaded so an upload never blocks page loads
-    http.server.ThreadingHTTPServer(('0.0.0.0', 80), Handler).serve_forever()
+    http.server.ThreadingHTTPServer(('0.0.0.0', port), Handler).serve_forever()
