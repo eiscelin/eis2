@@ -76,8 +76,17 @@ def compressed_body(path, mtime, data):
     return packed, True
 
 
-def is_video(content_type):
-    return (content_type or '').startswith('video/')
+VIDEO_FILE_NAME = re.compile(r'\.(mp4|mov|m4v|webm|ogv|3gp|mkv|avi)$', re.I)
+
+
+def is_video(content_type, name=''):
+    """A clip picked on a phone can arrive with no type at all, so the name decides too."""
+    content_type = content_type or ''
+    if content_type.startswith('video/'):
+        return True
+    if content_type and content_type != 'application/octet-stream':
+        return False
+    return bool(VIDEO_FILE_NAME.search(urllib.parse.unquote(name or '')))
 
 
 def safe_filename(name, content_type):
@@ -583,13 +592,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not google_oauth_settings() or not drive_state().get('refresh_token'):
             return self.send_json(501, {'error': 'Google Drive is not connected'})
         content_type = self.headers.get('Content-Type') or 'image/jpeg'
-        limit = MAX_VIDEO_BYTES if is_video(content_type) else MAX_UPLOAD_BYTES
+        name = self.headers.get('X-File-Name') or ''
+        limit = MAX_VIDEO_BYTES if is_video(content_type, name) else MAX_UPLOAD_BYTES
         length = int(self.headers.get('Content-Length') or 0)
         if length <= 0 or length > limit:
             return self.send_json(413, {'error': 'File must be smaller than %d MB' % (limit // (1024 * 1024))})
         data = self.rfile.read(length)
         try:
-            url = drive_upload(data, content_type, self.headers.get('X-File-Name') or '')
+            url = drive_upload(data, content_type, name)
         except urllib.error.HTTPError as e:
             message = 'Google Drive upload failed'
             try:
@@ -610,7 +620,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not google_oauth_settings() or not drive_state().get('refresh_token'):
             return self.send_json(501, {'error': 'Google Drive is not connected'})
         content_type = self.headers.get('Content-Type') or 'image/jpeg'
-        limit = MAX_VIDEO_BYTES if is_video(content_type) else MAX_UPLOAD_BYTES
+        name = self.headers.get('X-File-Name') or ''
+        limit = MAX_VIDEO_BYTES if is_video(content_type, name) else MAX_UPLOAD_BYTES
         try:
             size = int(self.headers.get('X-File-Size') or 0)
         except ValueError:
@@ -618,7 +629,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if size <= 0 or size > limit:
             return self.send_json(413, {'error': 'File must be smaller than %d MB' % (limit // (1024 * 1024))})
         try:
-            upload_url = drive_session_url(content_type, self.headers.get('X-File-Name') or '', size)
+            upload_url = drive_session_url(content_type, name, size)
         except urllib.error.HTTPError as e:
             return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:

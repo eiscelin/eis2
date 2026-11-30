@@ -167,6 +167,15 @@ function fbVideoPoster(url, width) {
   return match[1] + 'so_0,w_' + w + ',q_auto/' + name;
 }
 
+// A clip picked on a phone sometimes arrives with no type at all (an Android
+// file manager, a converted clip), so the name's extension decides too — a
+// video must never be held to the 20 MB photo limit.
+function fbFileIsVideo(file) {
+  const type = String((file && file.type) || '');
+  if (type && type !== 'application/octet-stream') return type.indexOf('video/') === 0;
+  return /\.(mp4|mov|m4v|webm|ogv|3gp|mkv|avi)$/i.test(String((file && file.name) || ''));
+}
+
 // Loads a page script the first time that page is opened, so members who never
 // visit it never download it
 const fbLoadedScripts = {};

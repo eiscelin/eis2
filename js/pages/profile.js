@@ -405,7 +405,7 @@ Pages.profileTab = function(main, user) {
 
   // Drag the photo or video to choose what shows and zoom to resize it
   async function openCoverEditor(file) {
-    const video = file.type.startsWith('video/');
+    const video = fbFileIsVideo(file);
     let blob = file;
     if (!video) {
       try { blob = await shrinkImage(file, 2400); } catch { /* formats the browser cannot decode (HEIC) go up as they are */ }
@@ -620,7 +620,7 @@ Pages.profileTab = function(main, user) {
       if (!identity) return;
     }
     const label = kind === 'avatar' ? 'profile picture' : 'cover';
-    const video = String(file.type || '').startsWith('video/');
+    const video = fbFileIsVideo(file);
     const previous = kind === 'avatar' ? avatarUrl : coverUrl;
     const preview = URL.createObjectURL(file);
 
@@ -732,7 +732,7 @@ Pages.profileTab = function(main, user) {
     avatarFile.value = '';
     if (!file) return;
     // A profile video runs 5 seconds at most
-    if (String(file.type || '').startsWith('video/')) {
+    if (fbFileIsVideo(file)) {
       try {
         const seconds = await coverVideoSeconds(file);
         if (isFinite(seconds) && seconds > 5.5) return showToast('A profile video can be 5 seconds at most', 'error', 6000);
@@ -747,7 +747,7 @@ Pages.profileTab = function(main, user) {
     coverFile.value = '';
     if (!file) return;
     // A cover video runs 30 seconds at most, and an admin can turn it off
-    if (String(file.type || '').startsWith('video/')) {
+    if (fbFileIsVideo(file)) {
       if (!coverVideoOn) return showToast('Cover videos are turned off by an admin', 'error', 6000);
       try {
         const seconds = await coverVideoSeconds(file);

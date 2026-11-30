@@ -111,7 +111,7 @@ async function driveSessionUpload(blob, uploadUrl, onProgress) {
 async function gdriveUpload(blob, onProgress) {
   const total = blob.size;
   const start = await uploadCall('/api/drive/upload/start', {
-    'Content-Type': blob.type || 'image/jpeg',
+    'Content-Type': blob.type || (fbFileIsVideo(blob) ? 'video/mp4' : 'image/jpeg'),
     'X-File-Name': encodeURIComponent(uploadFileName(blob)),
     'X-File-Size': String(total)
   });

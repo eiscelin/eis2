@@ -699,7 +699,7 @@ Posts.composer = function (root, opts) {
       return;
     }
     const url = URL.createObjectURL(file);
-    const isVideo = String(file.type || '').startsWith('video/');
+    const isVideo = fbFileIsVideo(file);
     preview.hidden = false;
     preview.innerHTML = `${isVideo
       ? `<video class="fb-composer-media" src="${url}" muted playsinline controls></video>`
@@ -719,7 +719,7 @@ Posts.composer = function (root, opts) {
       const picked = input.files && input.files[0];
       input.value = '';
       if (!picked) return;
-      const isVideo = String(picked.type || '').startsWith('video/');
+      const isVideo = fbFileIsVideo(picked);
       if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
       if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
       file = picked;
@@ -746,7 +746,7 @@ Posts.composer = function (root, opts) {
       let mediaUrl = '';
       let mediaType = '';
       if (file) {
-        const isVideo = String(file.type || '').startsWith('video/');
+        const isVideo = fbFileIsVideo(file);
         upload = beginUpload(isVideo ? 'video' : 'photo');
         const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
         mediaUrl = await uploadMedia(payload, fraction => upload.progress(fraction));

@@ -69,7 +69,7 @@ Posts.editPost = function (post, opts) {
     if (file) {
       return {
         url: URL.createObjectURL(file),
-        type: String(file.type || '').startsWith('video/') ? 'video' : 'image'
+        type: fbFileIsVideo(file) ? 'video' : 'image'
       };
     }
     if (removed || !post.media_url) return null;
@@ -133,7 +133,7 @@ Posts.editPost = function (post, opts) {
       const picked = input.files && input.files[0];
       input.value = '';
       if (!picked) return;
-      const isVideo = String(picked.type || '').startsWith('video/');
+      const isVideo = fbFileIsVideo(picked);
       if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
       if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
       file = picked;
@@ -169,7 +169,7 @@ Posts.editPost = function (post, opts) {
       let mediaUrl = removed ? '' : (post.media_url || '');
       let mediaType = removed ? '' : (post.media_type || '');
       if (file) {
-        const isVideo = String(file.type || '').startsWith('video/');
+        const isVideo = fbFileIsVideo(file);
         upload = beginUpload(isVideo ? 'video' : 'photo');
         const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
         mediaUrl = await uploadMedia(payload, fraction => upload.progress(fraction));

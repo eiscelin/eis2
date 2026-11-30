@@ -792,7 +792,7 @@ var Pages = window.Pages || {};
     body.querySelector('#adminAdUpload').addEventListener('click', async () => {
       if (state.adsMissing) return showToast('Run 026_create_ads.sql in Supabase, then try again', 'error', 6000);
       if (!pickedAdFile) return showToast('Choose an ad image or video first', 'error');
-      const isVideo = String(pickedAdFile.type || '').startsWith('video/');
+      const isVideo = fbFileIsVideo(pickedAdFile);
       if (isVideo && pickedAdFile.size > 100 * 1024 * 1024) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
       if (!isVideo && pickedAdFile.size > 20 * 1024 * 1024) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
       const contactType = contactTypeSel.value;
