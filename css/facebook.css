@@ -660,8 +660,14 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
 /* Empty cover: black until the owner picks a photo or video */
 .fb-cover--empty { background: #000; }
 .fb-cover--empty::before { display: none; }
-/* Default cover: the banner shown to a member who has not picked one yet */
-.fb-cover.fb-cover--default { height: auto; aspect-ratio: 2185 / 720; }
+/* Default cover: the banner shown to a member who has not picked one yet. It is
+   painted here rather than as an <img>, so a dead stored link can never leave a
+   broken image in the header */
+.fb-cover.fb-cover--default {
+  height: auto;
+  aspect-ratio: 2185 / 720;
+  background: #000 url('/img/default-cover.jpg') center / cover no-repeat;
+}
 .fb-cover--default::before { display: none; }
 .fb-cover::before {
   content: 'f';

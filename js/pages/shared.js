@@ -35,27 +35,20 @@ function fbFollowerLabel(count, views) {
     + fbStatCount(views, FB_VIEW_FLOOR) + ' views';
 }
 
-// The cover of members who have not picked one yet
+// The cover of members who have not picked one yet. The banner itself is painted
+// by CSS on .fb-cover--default, so a cover that fails to load never leaves a
+// broken picture in the header — not even while the banner file is still coming
 var FB_DEFAULT_COVER = '/img/default-cover.jpg';
 
 // A stored cover that will not load (an old Cloudinary link) shows the banner
 function fbCoverFallback(el) {
   const cover = el.closest('.fb-cover');
-  if (cover) {
-    cover.classList.add('fb-cover--default');
-    cover.classList.remove('fb-cover--media');
-  }
-  if (el.tagName !== 'VIDEO') {
-    el.onerror = null;
-    el.src = FB_DEFAULT_COVER;
-    return;
-  }
-  const img = document.createElement('img');
-  img.className = 'fb-cover-media';
-  img.src = FB_DEFAULT_COVER;
-  img.alt = '';
-  el.replaceWith(img);
-  cover?.querySelector('.fb-cover-expand')?.remove();
+  el.onerror = null;
+  el.remove();
+  if (!cover) return;
+  cover.classList.add('fb-cover--default');
+  cover.classList.remove('fb-cover--media');
+  cover.querySelector('.fb-cover-expand')?.remove();
 }
 
 function fbAvatar(name, cls) {

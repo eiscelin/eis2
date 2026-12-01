@@ -102,7 +102,7 @@ Pages.profileTab = function(main, user) {
           ? isVideo(coverUrl)
             ? `<video class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
             : `<img class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="" decoding="async">`
-          : `<img class="fb-cover-media" src="${FB_DEFAULT_COVER}" alt="" decoding="async">`}
+          : ''}
         ${coverUrl && isVideo(coverUrl)
           ? `<button class="fb-cover-expand" id="pfCoverExpand" type="button" aria-label="Play the whole video with sound" title="Play the whole video with sound">⤢</button>`
           : ''}
@@ -316,10 +316,7 @@ Pages.profileTab = function(main, user) {
     cover.classList.toggle('fb-cover--default', !coverUrl);
     cover.querySelector('.fb-cover-media')?.remove();
     cover.querySelector('#pfCoverExpand')?.remove();
-    if (!coverUrl) {
-      cover.insertAdjacentHTML('afterbegin', `<img class="fb-cover-media" src="${FB_DEFAULT_COVER}" alt="">`);
-      return;
-    }
+    if (!coverUrl) return;
     const isVid = video === undefined ? isVideo(coverUrl) : video;
     cover.insertAdjacentHTML('afterbegin', isVid
       ? `<video class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
