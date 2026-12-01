@@ -1,5 +1,5 @@
 // Reports whether Google Drive can be used here, and where the callback lands.
-import { settings, canStore, readConnection, redirectUri } from '../_drive.js';
+import { settings, canStore, readConnection, redirectUri } from '../../lib/drive.js';
 
 export default async function handler(req, res) {
   const configured = Boolean(settings());

@@ -1,6 +1,6 @@
 // Opens a Google Drive upload session the browser can send a big video to
 // directly, because a serverless function refuses a request body over 4.5 MB.
-import { settings, canStore, readConnection, createUploadSession, publicOrigin } from '../_drive.js';
+import { settings, canStore, readConnection, createUploadSession, publicOrigin } from '../../lib/drive.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

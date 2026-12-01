@@ -1,7 +1,7 @@
 // Carries one chunk of a file to the Drive session the browser was handed.
 // A serverless function cannot take a 99 MB body, so the browser sends 4 MB at
 // a time and this passes each one straight on to Drive.
-import { isDriveSession, forwardChunk } from '../../_drive.js';
+import { isDriveSession, forwardChunk } from '../../../lib/drive.js';
 
 export const config = { api: { bodyParser: false } };
 

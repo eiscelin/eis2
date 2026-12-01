@@ -1,7 +1,7 @@
 // Streams a video stored in the connected Google Drive back to the browser.
 // Drive's own download links refuse playback, so the bytes pass through here
 // with the browser's Range requests intact and the file can be played at once.
-import { accessToken } from '../../_drive.js';
+import { accessToken } from '../../../lib/drive.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {

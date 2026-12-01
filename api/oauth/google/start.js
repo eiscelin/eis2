@@ -8,7 +8,7 @@ import {
   needsCanonicalHop,
   SCOPE,
   AUTH_ENDPOINT
-} from '../../_drive.js';
+} from '../../../lib/drive.js';
 
 export default function handler(req, res) {
   const cfg = settings();

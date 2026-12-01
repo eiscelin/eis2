@@ -1,6 +1,6 @@
 // Opens the upload, then hands the browser Drive's own session address so the
 // file goes straight to Google. Returns 501 when Drive is not connected.
-import { settings, canStore, readConnection, createUploadSession, publicOrigin } from '../../_drive.js';
+import { settings, canStore, readConnection, createUploadSession, publicOrigin } from '../../../lib/drive.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
