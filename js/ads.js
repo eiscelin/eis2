@@ -162,6 +162,24 @@ window.Ads = (function () {
     });
   }
 
+  // The owner names arrive a moment after the ads do, so an ad already painted
+  // gets its Message button the moment they are known
+  function fillOwners() {
+    document.querySelectorAll('.fb-cover-ad[data-ad-id]').forEach(layer => {
+      const ad = pool.find(item => String(item.id) === layer.dataset.adId);
+      if (!ad || !ad.owner) return;
+      const current = layer.querySelector('.fb-cover-ad-contact');
+      if (current && current.querySelector('[data-ad-chat]')) return;
+      if (current) current.remove();
+      const wrap = document.createElement('div');
+      wrap.innerHTML = adActions(ad, 'fb-cover-ad-contact');
+      const fresh = wrap.firstElementChild;
+      if (!fresh) return;
+      layer.appendChild(fresh);
+      bindChatButtons(layer);
+    });
+  }
+
   // Where an ad is inserted rides along in media_type: a cover ad is stored as
   // 'cover_image' or 'cover_video', everything else plays inside member videos
   function isCoverAd(ad) {
@@ -207,6 +225,33 @@ window.Ads = (function () {
     el.src = adVideoSrc(ad);
     try { el.load(); } catch (e) { /* it still plays when the break starts */ }
     warm = { adId: String(ad.id), el };
+  }
+
+  // The cover's clip is pulled as soon as the ads are known — before the
+  // profile paints the cover — so its first frame is already here when the ad
+  // appears instead of a still frame waiting on Google Drive
+  let coverWarm = { adId: null, el: null };
+
+  function releaseCoverWarm() {
+    if (!coverWarm.el) return;
+    coverWarm.el.removeAttribute('src');
+    coverWarm = { adId: null, el: null };
+  }
+
+  function warmCover(ad) {
+    if (!ad || !isVideoAd(ad)) return;
+    if (coverWarm.adId === String(ad.id) && coverWarm.el) return;
+    releaseCoverWarm();
+    const el = document.createElement('video');
+    el.className = 'fb-cover-ad-media';
+    el.setAttribute('playsinline', '');
+    el.muted = true;
+    el.preload = 'auto';
+    const poster = adPoster(ad);
+    if (poster) el.setAttribute('poster', poster);
+    el.src = adVideoSrc(ad);
+    try { el.load(); } catch (e) { /* it still plays when the cover paints */ }
+    coverWarm = { adId: String(ad.id), el };
   }
 
   // A fresh player every time, reading the bytes the warm-up already pulled:
@@ -288,20 +333,32 @@ window.Ads = (function () {
     }, 500);
   }
 
-  // A clip is always asked for its sound first; a browser that refuses keeps it
-  // running silently instead of freezing it, and the clip waits for the
-  // visitor's first touch, which gives it the sound
+  // A clip starts at once, muted while the page has not been touched, so it is
+  // never left on a still frame waiting for the browser's answer; the sound
+  // comes up in the same moment when the page has been touched, and at the
+  // visitor's first tap otherwise
   function askForSound(el, o) {
     if (!el || !el.isConnected) return;
     // A touch the browser has already recorded — a tap before the ad mounted —
     // is enough for the sound, so the ad never starts silent after it
-    if (navigator.userActivation && navigator.userActivation.hasBeenActive) soundUnlocked = true;
-    delete el.dataset.blocked;
-    el.muted = false;
+    const allowed = !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    if (allowed) soundUnlocked = true;
+    // The picture starts at once: a muted start is never refused, so the clip
+    // is never left on a still frame while the browser makes up its mind. The
+    // sound is asked for in the same moment when the page has been touched,
+    // and at the member's first tap otherwise
+    el.muted = !allowed;
     el.volume = 1;
+    if (allowed) delete el.dataset.blocked;
     const played = el.play();
     if (!played || !played.catch) return;
-    played.catch(() => {
+    played.then(() => {
+      if (allowed) return;
+      el.dataset.blocked = '1';
+      wantSound.add(el);
+      listenForSound();
+      pollForSound();
+    }).catch(() => {
       el.dataset.blocked = '1';
       el.muted = true;
       wantSound.add(el);
@@ -380,7 +437,10 @@ window.Ads = (function () {
     ]).then(([setting, ads]) => {
       enabled = !(setting && setting.data && setting.data.value === 'false');
       pool = (ads && !ads.error && ads.data) || [];
-      return attachOwners(pool);
+      // The owner names only fill the Message button, so the ads are ready to
+      // paint at once and the button follows the moment the names arrive
+      attachOwners(pool).then(fillOwners);
+      return pool;
     }).catch(() => {
       pool = [];
     });
@@ -637,6 +697,7 @@ window.Ads = (function () {
     const videoAd = isVideoAd(ad);
     const layer = document.createElement('div');
     layer.className = 'fb-cover-ad';
+    layer.dataset.adId = String(ad.id);
     layer.setAttribute('role', 'group');
     layer.setAttribute('aria-label', 'Advertisement');
     layer.innerHTML = `
@@ -711,11 +772,13 @@ window.Ads = (function () {
     pin();
     cover.appendChild(layer);
     bindChatButtons(layer);
-    // The first cover ad on this page holds the page still until it ends
-    if (!holdUsed) {
+    // The first cover ad on this page holds the page still until it ends — a
+    // clip only from the moment it is actually running, so a slow start never
+    // leaves the page frozen on a still frame
+    if (!holdUsed && !videoAd) {
       holdUsed = true;
       heldHere = true;
-      holdScroll(holdMark, cover, videoAd ? HOLD_MAX_MS : COVER_AD_MS);
+      holdScroll(holdMark, cover, COVER_AD_MS);
     }
     if (ownCover && ownCover.tagName === 'VIDEO') ownCover.pause();
 
@@ -728,6 +791,13 @@ window.Ads = (function () {
       // into the ad's 30 seconds; a lone ad keeps playing without a turn timer
       adMedia.addEventListener('playing', () => {
         clearTimeout(watchdog);
+        // The clip is running now, so the page can be held still while it
+        // plays without ever sitting frozen on a still frame
+        if (!holdUsed && !finished) {
+          holdUsed = true;
+          heldHere = true;
+          holdScroll(holdMark, cover, HOLD_MAX_MS);
+        }
         if (repeat || slotTimer) return;
         slotTimer = setTimeout(() => restore(), COVER_AD_MS);
       });
@@ -801,6 +871,18 @@ window.Ads = (function () {
       next();
     });
   }
+
+  // A cover ad is prepared before the profile paints: the ads are read as soon
+  // as this script runs and the cover's clip starts coming down, so the cover
+  // shows a moving clip at once instead of a still frame
+  function prepareCover() {
+    if (!/^#\/(App(\/|$)|u\/)/.test(location.hash || '')) return;
+    load().then(() => {
+      const first = coverAds(null).filter(isVideoAd)[0];
+      if (first) warmCover(first);
+    });
+  }
+  prepareCover();
 
   return {
     load,
