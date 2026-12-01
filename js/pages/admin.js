@@ -1229,6 +1229,8 @@ var Pages = window.Pages || {};
     const overlayBtn = state.settings.overlay_button !== 'false';
     const coverVideo = state.settings.cover_video !== 'false';
     const videoPosts = state.settings.video_posts !== 'false';
+    const videoReactions = state.settings.video_reactions !== 'false';
+    const videoProfile = state.settings.video_profile !== 'false';
     const guestSend = state.settings.guest_chat_send !== 'false';
     body.innerHTML = `
       <section class="admin-card">
@@ -1263,6 +1265,20 @@ var Pages = window.Pages || {};
             <div class="admin-setting-desc">Members can attach a video to a post. Turn it off and the Video button disappears from every composer.</div>
           </div>
           <button class="admin-switch${videoPosts ? ' on' : ''}" id="adminVideoPostToggle" type="button" role="switch" aria-checked="${videoPosts}" aria-label="Allow video posts"><i></i></button>
+        </div>
+        <div class="admin-setting">
+          <div>
+            <div class="admin-setting-name">Video reactions</div>
+            <div class="admin-setting-desc">Members can upload a video of 5 seconds or less as their reaction. Turn it off and the reaction picker offers photos only.</div>
+          </div>
+          <button class="admin-switch${videoReactions ? ' on' : ''}" id="adminVideoReactionToggle" type="button" role="switch" aria-checked="${videoReactions}" aria-label="Allow video reactions"><i></i></button>
+        </div>
+        <div class="admin-setting">
+          <div>
+            <div class="admin-setting-name">Video profile pictures</div>
+            <div class="admin-setting-desc">Members can use a video of 5 seconds or less as their profile picture. Turn it off and a profile picture accepts pictures only.</div>
+          </div>
+          <button class="admin-switch${videoProfile ? ' on' : ''}" id="adminVideoProfileToggle" type="button" role="switch" aria-checked="${videoProfile}" aria-label="Allow video profile pictures"><i></i></button>
         </div>
         <div class="admin-setting">
           <div>
@@ -1307,6 +1323,12 @@ var Pages = window.Pages || {};
     bindSwitch(body, '#adminVideoPostToggle', 'video_posts',
       'Members can post videos', 'Video posts are off — the Video button is gone',
       '021_add_cover_video_and_video_post_settings.sql');
+    bindSwitch(body, '#adminVideoReactionToggle', 'video_reactions',
+      'Members can use video reactions', 'Video reactions are off — photos only',
+      '035_add_video_reaction_and_profile_settings.sql');
+    bindSwitch(body, '#adminVideoProfileToggle', 'video_profile',
+      'Members can use a video profile picture', 'Video profile pictures are off — pictures only',
+      '035_add_video_reaction_and_profile_settings.sql');
     bindSwitch(body, '#adminGuestSendToggle', 'guest_chat_send',
       'Guests can send in group chats', 'Guest sending is off — guests can read only',
       '024_add_guest_chat_setting.sql');

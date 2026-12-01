@@ -256,12 +256,14 @@ Pages.profileTab = function(main, user) {
   // may be a video: with either setting off that feature leaves the profile
   const overlayBtn = main.querySelector('#pfOverlay');
   let coverVideoOn = true;
+  let avatarVideoOn = true;
   if (sb) {
-    sb.from('app_settings').select('key, value').in('key', ['overlay_button', 'cover_video'])
+    sb.from('app_settings').select('key, value').in('key', ['overlay_button', 'cover_video', 'video_profile'])
       .then(({ data }) => {
         (data || []).forEach(row => {
           if (row.key === 'overlay_button' && row.value === 'false') overlayBtn.style.display = 'none';
           if (row.key === 'cover_video' && row.value === 'false') coverVideoOn = false;
+          if (row.key === 'video_profile' && row.value === 'false') avatarVideoOn = false;
         });
       })
       .catch(() => {});
@@ -731,8 +733,9 @@ Pages.profileTab = function(main, user) {
     const file = avatarFile.files[0];
     avatarFile.value = '';
     if (!file) return;
-    // A profile video runs 5 seconds at most
+    // A profile video runs 5 seconds at most, and an admin can turn it off
     if (fbFileIsVideo(file)) {
+      if (!avatarVideoOn) return showToast('Video profile pictures are turned off by an admin', 'error', 6000);
       try {
         const seconds = await coverVideoSeconds(file);
         if (isFinite(seconds) && seconds > 5.5) return showToast('A profile video can be 5 seconds at most', 'error', 6000);
