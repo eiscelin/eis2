@@ -35,8 +35,28 @@ function fbFollowerLabel(count, views) {
     + fbStatCount(views, FB_VIEW_FLOOR) + ' views';
 }
 
-// The landing page cover, used as the cover of members who have not picked one
-var FB_DEFAULT_COVER = '/img/landing-cover.jpg';
+// The cover of members who have not picked one yet
+var FB_DEFAULT_COVER = '/img/default-cover.jpg';
+
+// A stored cover that will not load (an old Cloudinary link) shows the banner
+function fbCoverFallback(el) {
+  const cover = el.closest('.fb-cover');
+  if (cover) {
+    cover.classList.add('fb-cover--default');
+    cover.classList.remove('fb-cover--media');
+  }
+  if (el.tagName !== 'VIDEO') {
+    el.onerror = null;
+    el.src = FB_DEFAULT_COVER;
+    return;
+  }
+  const img = document.createElement('img');
+  img.className = 'fb-cover-media';
+  img.src = FB_DEFAULT_COVER;
+  img.alt = '';
+  el.replaceWith(img);
+  cover?.querySelector('.fb-cover-expand')?.remove();
+}
 
 function fbAvatar(name, cls) {
   const initial = ((name || '?').trim()[0] || '?').toUpperCase();

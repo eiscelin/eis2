@@ -100,8 +100,8 @@ Pages.profileTab = function(main, user) {
       <div class="fb-cover${coverUrl ? ' fb-cover--media' : ' fb-cover--default'}" id="pfCover">
         ${coverUrl
           ? isVideo(coverUrl)
-            ? `<video class="fb-cover-media" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
-            : `<img class="fb-cover-media" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="" decoding="async">`
+            ? `<video class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
+            : `<img class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="" decoding="async">`
           : `<img class="fb-cover-media" src="${FB_DEFAULT_COVER}" alt="" decoding="async">`}
         ${coverUrl && isVideo(coverUrl)
           ? `<button class="fb-cover-expand" id="pfCoverExpand" type="button" aria-label="Play the whole video with sound" title="Play the whole video with sound">⤢</button>`
@@ -322,8 +322,8 @@ Pages.profileTab = function(main, user) {
     }
     const isVid = video === undefined ? isVideo(coverUrl) : video;
     cover.insertAdjacentHTML('afterbegin', isVid
-      ? `<video class="fb-cover-media" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
-      : `<img class="fb-cover-media" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="">`);
+      ? `<video class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
+      : `<img class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="">`);
     if (isVid) {
       cover.insertAdjacentHTML('beforeend',
         '<button class="fb-cover-expand" id="pfCoverExpand" type="button" aria-label="Play the whole video with sound" title="Play the whole video with sound">⤢</button>');
