@@ -1,7 +1,17 @@
 // Streams a video stored in the connected Google Drive back to the browser.
-// Drive's own download links refuse playback, so the bytes pass through here
-// with the browser's Range requests intact and the file can be played at once.
+//
+// A player cannot be handed Drive's own address: Google answers a cross-site
+// media request (Sec-Fetch-Site: cross-site, which every browser sends) with a
+// 403, so a clip pointed straight at Drive never starts. The bytes pass through
+// here instead, with the browser's Range requests intact, so the clip plays at
+// once. A clip already watched replays from the phone's own cache — the answer
+// is public and immutable — so a repeat does not come back through here.
 import { accessToken } from '../../../lib/drive.js';
+
+// The file is shared anyone-with-the-link, so Drive's public copy answers when
+// the app has no connected account of its own
+const publicUrl = id =>
+  'https://drive.usercontent.google.com/download?id=' + id + '&export=view';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -13,21 +23,22 @@ export default async function handler(req, res) {
     res.status(400).json({ error: 'Unknown file' });
     return;
   }
+
   let token = null;
   try {
     token = await accessToken();
   } catch {
     token = null;
   }
-  if (!token) {
-    res.status(404).json({ error: 'Google Drive is not connected' });
-    return;
-  }
 
-  const headers = { Authorization: 'Bearer ' + token };
+  const headers = {};
+  if (token) headers.Authorization = 'Bearer ' + token;
   if (req.headers.range) headers.Range = req.headers.range;
+
   const upstream = await fetch(
-    'https://www.googleapis.com/drive/v3/files/' + id + '?alt=media',
+    token
+      ? 'https://www.googleapis.com/drive/v3/files/' + id + '?alt=media'
+      : publicUrl(id),
     { headers }
   );
   if (!upstream.ok) {
@@ -42,8 +53,6 @@ export default async function handler(req, res) {
     if (value) res.setHeader(name, value);
   });
   res.setHeader('Accept-Ranges', 'bytes');
-  // A Drive file never changes, so a clip a member has already watched replays
-  // from the phone's own cache instead of coming down through here again
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   if (req.method === 'HEAD' || !upstream.body) {
     res.end();

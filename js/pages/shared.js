@@ -153,17 +153,20 @@ function fbImageUrl(url, width) {
 // and at automatic quality, so a phone pulls a fraction of the original bytes
 // before the first frame plays
 //
-// A clip kept in Drive is shared with anyone who has the link, so Google's own
-// download address can hand the bytes to the player: the app carries none of
-// them. video-visibility.js puts the app route back when a player refuses it
+// A clip kept in Drive plays through the app's own route. Handing the player
+// Drive's address plays nothing: Google answers a cross-site media request from
+// a browser with a 403. An absolute Drive address kept by an older upload is
+// mapped back to that route too.
 function fbDriveVideoUrl(id) {
-  return 'https://drive.usercontent.google.com/download?id=' + id + '&export=download&confirm=t';
+  return '/api/drive/media/' + id;
 }
 
 function fbVideoUrl(url, width) {
   const src = String(url || '');
   const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
   if (drive) return fbDriveVideoUrl(drive[1]);
+  const absolute = /^https:\/\/drive\.usercontent\.google\.com\/download\?id=([A-Za-z0-9_-]+)/.exec(src);
+  if (absolute) return fbDriveVideoUrl(absolute[1]);
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
   let w = width;

@@ -3253,6 +3253,15 @@ label {
 }
 .admin-ad-schedule input[type="number"] { width: 4.5rem; }
 .admin-ad-schedule .admin-tool { cursor: pointer; }
+/* The admin's switch that shows a submitted ad's image or video on profile covers */
+.admin-ad-cover {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.55rem 0.65rem; border-radius: 10px;
+  border: 1px solid var(--fb-line); background: rgba(0, 0, 0, 0.18);
+}
+.admin-ad-cover.on { border-color: rgba(22, 163, 74, 0.55); }
+.admin-ad-cover-name { font-size: 0.8rem; font-weight: 700; }
+.admin-ad-cover-desc { margin-top: 0.1rem; font-size: 0.72rem; color: var(--fb-muted); }
 
 /* The ad covers the member's paused video and keeps the player's shape */
 .fb-post-media { position: relative; }
@@ -3328,17 +3337,6 @@ html.fb-ad-hold, html.fb-ad-hold body { overflow: hidden; }
   background: #f5b301; color: #111;
   font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
 }
-/* A browser that blocks a sounding autoplay leaves this button to bring the
-   ad's sound up with one tap */
-.fb-cover-ad-sound {
-  position: absolute; right: 1.1rem; top: 1rem; z-index: 2;
-  padding: 0.3rem 0.65rem; border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  background: rgba(0, 0, 0, 0.6); color: #fff;
-  font: inherit; font-size: 0.78rem; font-weight: 700; cursor: pointer;
-  pointer-events: auto;
-}
-.fb-cover-ad-sound:hover { background: rgba(0, 0, 0, 0.8); }
 .fb-cover-ad-title {
   position: absolute; left: 1.1rem; bottom: 1rem; max-width: 70%;
   padding: 0.25rem 0.6rem; border-radius: 6px;

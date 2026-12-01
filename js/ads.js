@@ -5,6 +5,7 @@
 window.Ads = (function () {
   const BREAK_AFTER_MS = 4000;       // the member's video plays this long before the break
   const IMAGE_AD_MS = 6000;          // an image ad stays on screen this long
+  const COVER_AD_MS = 30000;         // a cover ad's turn on the cover, image or clip
   const DEFAULT_SKIP_SECONDS = 5;    // how long until Skip appears
   const VIDEO_SELECTOR = 'video.fb-post-media-el';
 
@@ -161,6 +162,24 @@ window.Ads = (function () {
     });
   }
 
+  // The owner names arrive a moment after the ads do, so an ad already painted
+  // gets its Message button the moment they are known
+  function fillOwners() {
+    document.querySelectorAll('.fb-cover-ad[data-ad-id]').forEach(layer => {
+      const ad = pool.find(item => String(item.id) === layer.dataset.adId);
+      if (!ad || !ad.owner) return;
+      const current = layer.querySelector('.fb-cover-ad-contact');
+      if (current && current.querySelector('[data-ad-chat]')) return;
+      if (current) current.remove();
+      const wrap = document.createElement('div');
+      wrap.innerHTML = adActions(ad, 'fb-cover-ad-contact');
+      const fresh = wrap.firstElementChild;
+      if (!fresh) return;
+      layer.appendChild(fresh);
+      bindChatButtons(layer);
+    });
+  }
+
   // Where an ad is inserted rides along in media_type: a cover ad is stored as
   // 'cover_image' or 'cover_video', everything else plays inside member videos
   function isCoverAd(ad) {
@@ -208,67 +227,171 @@ window.Ads = (function () {
     warm = { adId: String(ad.id), el };
   }
 
-  // A fresh player every time, reading the bytes the warm-up already pulled:
-  // a reused element that failed once would fail again and the ad would vanish
+  // The cover's clip is pulled as soon as the ads are known — before the
+  // profile paints the cover — so its first frame is already here when the ad
+  // appears instead of a still frame waiting on Google Drive
+  let coverWarm = { adId: null, el: null };
+
+  function releaseCoverWarm() {
+    if (!coverWarm.el) return;
+    coverWarm.el.pause();
+    coverWarm.el.removeAttribute('src');
+    coverWarm = { adId: null, el: null };
+  }
+
+  function warmCover(ad) {
+    if (!ad || !isVideoAd(ad)) return;
+    if (coverWarm.adId === String(ad.id) && coverWarm.el) return;
+    releaseCoverWarm();
+    const el = document.createElement('video');
+    el.className = 'fb-cover-ad-media';
+    el.setAttribute('playsinline', '');
+    el.muted = true;
+    el.preload = 'auto';
+    const poster = adPoster(ad);
+    if (poster) el.setAttribute('poster', poster);
+    el.src = adVideoSrc(ad);
+    try { el.load(); } catch (e) { /* it still plays when the cover paints */ }
+    coverWarm = { adId: String(ad.id), el };
+  }
+
+  // The break takes the element the warm-up already pulled, so its first frame
+  // is decoded and it starts at once; only an ad that was not pulled ahead gets
+  // a fresh player
   function adVideoElement(overlay, ad, poster) {
     const box = overlay.querySelector('.fb-ad-media');
     if (!box) return null;
-    releaseWarm();
-    const el = document.createElement('video');
-    el.className = 'fb-ad-video';
-    el.setAttribute('playsinline', '');
-    el.autoplay = true;
-    el.preload = 'auto';
+    let el;
+    if (warm.el && warm.adId === String(ad.id)) {
+      el = warm.el;
+      warm = { adId: null, el: null };
+    } else {
+      releaseWarm();
+      el = document.createElement('video');
+      el.className = 'fb-ad-video';
+      el.setAttribute('playsinline', '');
+      el.preload = 'auto';
+      if (poster) el.setAttribute('poster', poster);
+      el.src = adVideoSrc(ad);
+    }
     el.muted = false;
     el.volume = 1;
-    if (poster) el.setAttribute('poster', poster);
-    el.src = adVideoSrc(ad);
     box.appendChild(el);
     return el;
   }
 
-  // Every ad starts with its sound on. Phones refuse a sounding start until the
-  // visitor touches the page, so the ad plays silently for that moment and the
-  // first tap, touch (even the one that starts a scroll) or key press brings the
-  // sound up
-  const SOUND_UNLOCK_EVENTS = ['pointerdown', 'touchstart', 'keydown'];
+  // Every ad plays out loud. A browser refuses a sounding start until the
+  // visitor has touched the page, so the clip runs silently for that moment and
+  // the very first tap, click, touch or key press anywhere brings the sound up —
+  // for the ad on screen then and for every ad after it
+  const SOUND_UNLOCK_EVENTS = ['pointerdown', 'touchstart', 'click', 'keydown'];
+  let soundUnlocked = false;
+  let gestureBound = false;
+  const wantSound = new Set();      // clips the browser started silently
+
+  function listenForSound() {
+    if (gestureBound) return;
+    gestureBound = true;
+    SOUND_UNLOCK_EVENTS.forEach(name => document.addEventListener(name, onGesture, true));
+  }
+
+  function retrySound(el) {
+    wantSound.delete(el);
+    if (!el.isConnected) return;
+    askForSound(el);
+    // A browser can stop a clip it was playing silently the moment it is
+    // unmuted, so the sound is asked for once more a moment later
+    setTimeout(() => {
+      if (el.isConnected && el.paused && !el.ended) askForSound(el);
+    }, 150);
+  }
+
+  // The visitor has touched the page, so a sounding start is allowed from now
+  // on: every clip waiting for its sound gets it, and every ad after this one
+  // starts out loud straight away
+  function onGesture() {
+    soundUnlocked = true;
+    [...wantSound].forEach(retrySound);
+    if (!wantSound.size && gestureBound) {
+      gestureBound = false;
+      SOUND_UNLOCK_EVENTS.forEach(name => document.removeEventListener(name, onGesture, true));
+    }
+  }
+
+  // A clip the browser started silently keeps asking for its sound while it is
+  // on screen, so the sound comes up by itself the moment a sounding start is
+  // allowed — no tap on the ad, no prompt
+  let soundPoll = 0;
+  let soundRetried = false;         // the sound was already asked for again once
+  function pollForSound() {
+    if (soundPoll || soundRetried) return;
+    soundPoll = setInterval(() => {
+      wantSound.forEach(el => { if (!el.isConnected) wantSound.delete(el); });
+      if (!wantSound.size) {
+        clearInterval(soundPoll);
+        soundPoll = 0;
+        return;
+      }
+      if (!navigator.userActivation || !navigator.userActivation.hasBeenActive) return;
+      clearInterval(soundPoll);
+      soundPoll = 0;
+      soundRetried = true;
+      [...wantSound].forEach(retrySound);
+    }, 500);
+  }
+
+  // A clip starts at once, muted while the page has not been touched, so it is
+  // never left on a still frame waiting for the browser's answer; the sound
+  // comes up in the same moment when the page has been touched, and at the
+  // visitor's first tap otherwise
+  function askForSound(el, o) {
+    if (!el || !el.isConnected) return;
+    // A touch the browser has already recorded — a tap before the ad mounted —
+    // is enough for the sound, so the ad never starts silent after it
+    const allowed = !!(navigator.userActivation && navigator.userActivation.hasBeenActive);
+    if (allowed) soundUnlocked = true;
+    // The picture starts at once: a muted start is never refused, so the clip
+    // is never left on a still frame while the browser makes up its mind. The
+    // sound is asked for in the same moment when the page has been touched,
+    // and at the member's first tap otherwise
+    el.muted = !allowed;
+    el.volume = 1;
+    if (allowed) delete el.dataset.blocked;
+    // A silent start is marked before it begins, so the sound sync that runs on
+    // the play event leaves it muted: an unmuted start the browser refuses is
+    // what stops the clip and starts it again, which is felt as a stutter
+    else el.dataset.blocked = '1';
+    const played = el.play();
+    if (!played || !played.catch) return;
+    played.then(() => {
+      if (allowed) return;
+      el.dataset.blocked = '1';
+      wantSound.add(el);
+      listenForSound();
+      pollForSound();
+    }).catch(() => {
+      el.dataset.blocked = '1';
+      el.muted = true;
+      wantSound.add(el);
+      listenForSound();
+      pollForSound();
+      // A play cut short because the address changed is not a failure
+      el.play().catch(err => {
+        if (o && o.onFail && !(err && err.name === 'AbortError')) o.onFail();
+      });
+      if (o && o.onBlocked) o.onBlocked();
+    });
+  }
 
   function playWithSound(el, opts) {
     const o = opts || {};
-    el.muted = false;
-    el.volume = 1;
-    const attempt = el.play();
-    if (!attempt || !attempt.catch) return;
-    attempt.catch(() => {
-      el.muted = true;
-      el.play().catch(() => { if (o.onFail) o.onFail(); });
-      if (o.onBlocked) o.onBlocked();
-      const unlock = () => {
-        SOUND_UNLOCK_EVENTS.forEach(name => document.removeEventListener(name, unlock, true));
-        if (!el.isConnected) return;
-        // A browser can stop a clip it was playing silently the moment it is
-        // unmuted, so the sound is asked for again here and once more a moment
-        // later; a browser that still refuses keeps the ad running silently
-        // instead of freezing it
-        const withSound = () => {
-          el.muted = false;
-          el.volume = 1;
-          const played = el.play();
-          if (played && played.catch) played.catch(() => {
-            el.muted = true;
-            el.play().catch(() => {});
-            if (o.onBlocked) o.onBlocked();
-          });
-        };
-        withSound();
-        setTimeout(() => {
-          if (el.isConnected && el.paused && !el.ended) withSound();
-        }, 150);
-        if (o.onUnmuted) o.onUnmuted();
-      };
-      SOUND_UNLOCK_EVENTS.forEach(name => document.addEventListener(name, unlock, true));
-    });
+    listenForSound();
+    askForSound(el, o);
   }
+
+  // The visitor's first touch is noted even before an ad mounts, so an ad that
+  // appears after it starts out loud at once
+  listenForSound();
 
   // How many times an ad may play, and how long it waits before it plays again
   function playLimit(ad) {
@@ -325,7 +448,10 @@ window.Ads = (function () {
     ]).then(([setting, ads]) => {
       enabled = !(setting && setting.data && setting.data.value === 'false');
       pool = (ads && !ads.error && ads.data) || [];
-      return attachOwners(pool);
+      // The owner names only fill the Message button, so the ads are ready to
+      // paint at once and the button follows the moment the names arrive
+      attachOwners(pool).then(fillOwners);
+      return pool;
     }).catch(() => {
       pool = [];
     });
@@ -563,7 +689,9 @@ window.Ads = (function () {
     const busy = [...document.querySelectorAll('video')].some(el =>
       !el.closest('.fb-cover-ad') && !el.paused && !el.muted);
     document.querySelectorAll('.fb-cover-ad video').forEach(el => {
-      el.muted = busy || el.dataset.sound === '0';
+      // A clip the browser would not start with sound stays silent until the
+      // member's own gesture, which would only pause it if unmuted now
+      el.muted = busy || el.dataset.blocked === '1';
     });
   }
 
@@ -580,19 +708,35 @@ window.Ads = (function () {
     const videoAd = isVideoAd(ad);
     const layer = document.createElement('div');
     layer.className = 'fb-cover-ad';
+    layer.dataset.adId = String(ad.id);
     layer.setAttribute('role', 'group');
     layer.setAttribute('aria-label', 'Advertisement');
     layer.innerHTML = `
       <span class="fb-cover-ad-tag">Ad</span>
       ${videoAd
-        ? '<video class="fb-cover-ad-media" playsinline autoplay preload="auto"></video>'
-          + '<button class="fb-cover-ad-sound" type="button" hidden>🔊 Sound</button>'
+        ? '<video class="fb-cover-ad-media" playsinline preload="auto"></video>'
         : `<img class="fb-cover-ad-media" src="${escapeHtml(fbImageUrl(ad.media_url, 1200))}" alt="${escapeHtml(ad.title || 'Advertisement')}">`}
       ${ad.title ? `<span class="fb-cover-ad-title">${escapeHtml(ad.title)}</span>` : ''}
       ${adActions(ad, 'fb-cover-ad-contact')}`;
 
-    const adMedia = layer.querySelector('.fb-cover-ad-media');
-    let imageTimer = 0;
+    // The clip was pulled while the profile was still painting, so the ad takes
+    // that element as it is: its first frame is already decoded and it starts at
+    // once, with nothing downloaded a second time
+    let adMedia = layer.querySelector('.fb-cover-ad-media');
+    if (videoAd) {
+      if (coverWarm.el && coverWarm.adId === String(ad.id)) {
+        const ready = coverWarm.el;
+        coverWarm = { adId: null, el: null };
+        adMedia.replaceWith(ready);
+        adMedia = ready;
+      } else {
+        // A clip prepared for another ad would only take the connection this
+        // ad needs, so it is let go
+        releaseCoverWarm();
+      }
+    }
+    let slotTimer = 0;    // the ad's 30-second turn on the cover
+    let watchdog = 0;     // drops an ad whose clip never starts
     // The ad leaves the page flow for a bar pinned under the top bar, so it
     // keeps playing and stays in view while the page scrolls; the spacer keeps
     // the page from jumping and gives pin() the cover's own column to line up
@@ -635,7 +779,8 @@ window.Ads = (function () {
     function restore(failed) {
       if (finished) return;
       finished = true;
-      clearTimeout(imageTimer);
+      clearTimeout(slotTimer);
+      clearTimeout(watchdog);
       if (heldHere) releaseScroll(holdMark);
       layer.remove();
       spacer.remove();
@@ -653,64 +798,70 @@ window.Ads = (function () {
     pin();
     cover.appendChild(layer);
     bindChatButtons(layer);
-    // The first cover ad on this page holds the page still until it ends
-    if (!holdUsed) {
+    // The first cover ad on this page holds the page still until it ends — a
+    // clip only from the moment it is actually running, so a slow start never
+    // leaves the page frozen on a still frame
+    if (!holdUsed && !videoAd) {
       holdUsed = true;
       heldHere = true;
-      holdScroll(holdMark, cover, videoAd ? HOLD_MAX_MS : imageMs(ad));
+      holdScroll(holdMark, cover, COVER_AD_MS);
     }
     if (ownCover && ownCover.tagName === 'VIDEO') ownCover.pause();
 
     if (videoAd) {
       adMedia.addEventListener('loadedmetadata', fit, { once: true });
-      if (repeat) adMedia.loop = true;
-      else adMedia.addEventListener('ended', () => restore());
-      adMedia.addEventListener('error', () => restore(true));
+      // A clip shorter than the 30-second turn loops to fill it; a longer one is
+      // cut when the next ad takes over
+      adMedia.loop = true;
+      // The turn starts with the clip, so a blocked sound start does not eat
+      // into the ad's 30 seconds; a lone ad keeps playing without a turn timer
+      adMedia.addEventListener('playing', () => {
+        clearTimeout(watchdog);
+        // The clip is running now, so the page can be held still while it
+        // plays without ever sitting frozen on a still frame
+        if (!holdUsed && !finished) {
+          holdUsed = true;
+          heldHere = true;
+          holdScroll(holdMark, cover, HOLD_MAX_MS);
+        }
+        if (repeat || slotTimer) return;
+        slotTimer = setTimeout(() => restore(), COVER_AD_MS);
+      });
       const coverPoster = adPoster(ad);
       if (coverPoster) adMedia.setAttribute('poster', coverPoster);
-      adMedia.src = adVideoSrc(ad);
-      const soundBtn = layer.querySelector('.fb-cover-ad-sound');
-      // A browser that only allows a silent start plays the ad muted and offers
-      // the Sound button, so one tap brings the sound up
-      const silent = () => {
-        adMedia.dataset.sound = '0';
-        adMedia.muted = true;
-        soundBtn.hidden = false;
+      // A clip pulled ahead keeps the address it was loaded with: setting the
+      // same one again would throw its buffered bytes away and start it over
+      if (!adMedia.getAttribute('src')) adMedia.src = adVideoSrc(ad);
+      // Google's own address carries the clip, so a play of an ad costs the
+      // deployment no bytes; a browser that refuses it gets the same clip
+      // through the app, which is the only copy that crosses the deployment
+      let swapped = false;
+      const throughApp = () => {
+        const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(String(ad.media_url || ''));
+        if (!drive || swapped) return;
+        swapped = true;
+        const proxy = '/api/drive/media/' + drive[1];
+        // The page's own clip fallback may have swapped the address already
+        if (adMedia.getAttribute('src') !== proxy) {
+          adMedia.src = proxy;
+          adMedia.load();
+        }
+        playWithSound(adMedia, {});
       };
-      // Sound on from the first frame — unless another clip already has it — and
-      // a blocked start gives the sound back at the member's first tap anywhere
-      playWithSound(adMedia, {
-        onFail: () => restore(true),
-        onBlocked: silent,
-        onUnmuted: () => {
-          delete adMedia.dataset.sound;
-          soundBtn.hidden = true;
-          syncCoverSound();
-        }
-      });
-      soundBtn.addEventListener('click', event => {
-        event.stopPropagation();
-        delete adMedia.dataset.sound;
-        soundBtn.hidden = true;
-        adMedia.muted = false;
-        adMedia.volume = 1;
-        // Another clip may hold the sound already: then the cover stays quiet
-        syncCoverSound();
-        // Unmuting a clip that is already running needs no play(); one the
-        // browser stopped for want of a gesture starts again here, and a
-        // browser that still refuses sound keeps the button up
-        if (adMedia.paused) {
-          const attempt = adMedia.play();
-          if (attempt && attempt.catch) attempt.catch(silent);
-        }
-      });
+      // A refused address is not the end of the ad: the app's own copy is asked
+      // for instead, and only an ad whose clip never starts is dropped
+      adMedia.addEventListener('error', throughApp);
+      watchdog = setTimeout(() => { if (adMedia.paused) restore(true); }, 12000);
+      // The ad plays with its sound on from its first frame: a browser that
+      // refuses a sounding start runs it silently and brings the sound up at
+      // the member's first tap, with no button to press
+      playWithSound(adMedia, { onFail: throughApp });
     } else {
       if (adMedia.complete) fit();
       else adMedia.addEventListener('load', fit, { once: true });
       adMedia.addEventListener('error', () => restore(true), { once: true });
-      // An image ad always keeps its own time on screen, then hands the cover
-      // back to the member
-      imageTimer = setTimeout(() => restore(), imageMs(ad));
+      // An image ad keeps the same 30-second turn as a clip; a lone ad stays up
+      if (!repeat) slotTimer = setTimeout(() => restore(), COVER_AD_MS);
     }
   }
 
@@ -734,20 +885,37 @@ window.Ads = (function () {
         const pick = ready.length ? ready : list;
         const ad = pick[cursor++ % pick.length];
         markPlayed(ad);
-        // An image ad gives the cover back to the member after its seconds; only
-        // another ready ad takes over from there
-        const imageAd = !isVideoAd(ad);
+        // Every approved ad takes its own 30-second turn on the cover, image or
+        // clip, so several ads alternate for as long as the profile is open
         paintCoverAd(cover, ad, failedAd => {
           if (failedAd) failed.add(String(ad.id));
-          if (imageAd && !list.some(other => String(other.id) !== String(ad.id)
-            && !failed.has(String(other.id)) && waitFor(other) === 0)) return;
           next();
         }, list.length === 1);
+        // The ad that follows starts coming down while this one plays, so its
+        // turn opens on its first frame instead of on a black box. It is picked
+        // the way the next turn will pick it, once this ad's count has moved on
+        const upcoming = coverAds(ownerId).filter(item => !failed.has(String(item.id)));
+        const nextReady = upcoming.filter(item => waitFor(item) === 0);
+        const nextPick = nextReady.length ? nextReady : upcoming;
+        const after = nextPick.length ? nextPick[cursor % nextPick.length] : null;
+        if (after && String(after.id) !== String(ad.id) && isVideoAd(after)) warmCover(after);
       }
 
       next();
     });
   }
+
+  // A cover ad is prepared before the profile paints: the ads are read as soon
+  // as this script runs and the cover's clip starts coming down, so the cover
+  // shows a moving clip at once instead of a still frame
+  function prepareCover() {
+    if (!/^#\/(App(\/|$)|u\/)/.test(location.hash || '')) return;
+    load().then(() => {
+      const first = coverAds(null).filter(isVideoAd)[0];
+      if (first) warmCover(first);
+    });
+  }
+  prepareCover();
 
   return {
     load,

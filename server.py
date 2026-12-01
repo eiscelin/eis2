@@ -6,8 +6,8 @@ import datetime
 import gzip
 import mimetypes
 import email.utils
-import re
 import shutil
+import re
 import threading
 import time
 import urllib.request
@@ -777,12 +777,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             content_type = upstream.headers.get('Content-Type') or 'application/json'
             if 'json' in content_type:
                 payload = upstream.read()
-                # A stored clip is served by the live site, so the preview plays
-                # it from there instead of looking for a local copy
-                payload = payload.replace(
-                    b'"/api/drive/media/',
-                    ('"' + DRIVE_UPSTREAM + '/api/drive/media/').encode()
-                )
+                # A stored clip keeps its own address: this server hands the
+                # player to Google itself, so no clip is ever fetched from the
+                # live deployment (a byte served there is Fast Origin Transfer)
                 self.send_response(status)
                 self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(payload)))
@@ -826,7 +823,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self.send_json(200, {'ok': True})
 
     def serve_drive_media(self, file_id):
-        """Stream a stored video back, passing the browser's Range requests along."""
+        """Stream a stored clip back, passing the browser's Range requests along.
+
+        A redirect to Drive cannot play: Google answers a cross-site media
+        request (Sec-Fetch-Site: cross-site, which every browser sends) with a
+        403, so the player has to be handed the bytes from this address.
+        """
         try:
             token = drive_access_token()
         except Exception:
@@ -862,18 +864,22 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.stream_drive_media(upstream)
 
     def serve_public_drive_media(self, file_id):
-        """Drive's own download for a file shared with anyone who has the link.
+        """Drive's own copy for a file shared with anyone who has the link.
 
         Every file the app stores is shared that way, so a clip still plays when
         the app has no connected account of its own — the preview keeps its own
         callback and has none. Range requests pass straight through, so a phone
         starts the clip at once instead of waiting for the whole file.
+
+        The player is never handed this address itself: Google answers a
+        cross-site media request from a browser with a 403, so the bytes come
+        through here instead.
         """
         headers = {}
         if self.headers.get('Range'):
             headers['Range'] = self.headers.get('Range')
         request = urllib.request.Request(
-            'https://drive.usercontent.google.com/download?id=%s&export=download'
+            'https://drive.usercontent.google.com/download?id=%s&export=view'
             % urllib.parse.quote(file_id),
             headers=headers
         )
@@ -1028,8 +1034,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_config(head=True)
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
-            if drive_upstream():
-                return self.proxy_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static(head=True)
 
@@ -1053,8 +1057,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_drive_redirect_check()
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
-            if drive_upstream():
-                return self.proxy_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static()
 
