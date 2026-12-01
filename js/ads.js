@@ -241,12 +241,16 @@ window.Ads = (function () {
     const attempt = el.play();
     if (!attempt || !attempt.catch) return;
     attempt.catch(() => {
-      // A cover ad that cannot start with its sound waits for the member's tap
-      // instead of running silently; every other ad plays muted for that moment
-      if (!o.waitForTap) {
-        el.muted = true;
-        el.play().catch(() => { if (o.onFail) o.onFail(); });
-      }
+      // A browser that refuses a sounding start runs the clip silently for that
+      // moment, and the first tap brings the sound up
+      el.muted = true;
+      // A browser that stopped the sound is asked for it again at the member's
+      // first gesture, so the clip stays silent until then
+      el.dataset.blocked = '1';
+      // A play cut short because the address changed is not a failure
+      el.play().catch(err => {
+        if (o.onFail && !(err && err.name === 'AbortError')) o.onFail();
+      });
       if (o.onBlocked) o.onBlocked();
       const unlock = () => {
         SOUND_UNLOCK_EVENTS.forEach(name => document.removeEventListener(name, unlock, true));
@@ -256,10 +260,12 @@ window.Ads = (function () {
         // later; a browser that still refuses keeps the ad running silently
         // instead of freezing it
         const withSound = () => {
+          delete el.dataset.blocked;
           el.muted = false;
           el.volume = 1;
           const played = el.play();
           if (played && played.catch) played.catch(() => {
+            el.dataset.blocked = '1';
             el.muted = true;
             el.play().catch(() => {});
             if (o.onBlocked) o.onBlocked();
@@ -568,7 +574,9 @@ window.Ads = (function () {
     const busy = [...document.querySelectorAll('video')].some(el =>
       !el.closest('.fb-cover-ad') && !el.paused && !el.muted);
     document.querySelectorAll('.fb-cover-ad video').forEach(el => {
-      el.muted = busy || el.dataset.sound === '0';
+      // A clip the browser would not start with sound stays silent until the
+      // member's own gesture, which would only pause it if unmuted now
+      el.muted = busy || el.dataset.blocked === '1';
     });
   }
 
@@ -591,14 +599,13 @@ window.Ads = (function () {
       <span class="fb-cover-ad-tag">Ad</span>
       ${videoAd
         ? '<video class="fb-cover-ad-media" playsinline autoplay preload="auto"></video>'
-          + '<button class="fb-cover-ad-sound" type="button" hidden>🔊 Tap to play with sound</button>'
         : `<img class="fb-cover-ad-media" src="${escapeHtml(fbImageUrl(ad.media_url, 1200))}" alt="${escapeHtml(ad.title || 'Advertisement')}">`}
       ${ad.title ? `<span class="fb-cover-ad-title">${escapeHtml(ad.title)}</span>` : ''}
       ${adActions(ad, 'fb-cover-ad-contact')}`;
 
     const adMedia = layer.querySelector('.fb-cover-ad-media');
     let slotTimer = 0;    // the ad's 30-second turn on the cover
-    let quietTimer = 0;   // starts a clip the browser would not start with sound
+    let watchdog = 0;     // drops an ad whose clip never starts
     // The ad leaves the page flow for a bar pinned under the top bar, so it
     // keeps playing and stays in view while the page scrolls; the spacer keeps
     // the page from jumping and gives pin() the cover's own column to line up
@@ -642,7 +649,7 @@ window.Ads = (function () {
       if (finished) return;
       finished = true;
       clearTimeout(slotTimer);
-      clearTimeout(quietTimer);
+      clearTimeout(watchdog);
       if (heldHere) releaseScroll(holdMark);
       layer.remove();
       spacer.remove();
@@ -676,6 +683,7 @@ window.Ads = (function () {
       // The turn starts with the clip, so a blocked sound start does not eat
       // into the ad's 30 seconds; a lone ad keeps playing without a turn timer
       adMedia.addEventListener('playing', () => {
+        clearTimeout(watchdog);
         if (repeat || slotTimer) return;
         slotTimer = setTimeout(() => restore(), COVER_AD_MS);
       });
@@ -685,35 +693,13 @@ window.Ads = (function () {
       // deployment no bytes; a browser that refuses it gets the same clip
       // through the app once, which is the only copy that crosses the deployment
       adMedia.src = adVideoSrc(ad);
-      const soundBtn = layer.querySelector('.fb-cover-ad-sound');
-      // The ad's sound is on by default: a browser that refuses a sounding start
-      // leaves the clip on its poster and starts it with sound at the member's
-      // first tap anywhere. Only a member who never touches the page gets the
-      // clip running silently with the Sound button
-      const silent = () => {
-        adMedia.dataset.sound = '0';
-        adMedia.muted = true;
-        soundBtn.hidden = false;
-      };
-      const waitForTap = () => {
-        adMedia.pause();
-        silent();
-        clearTimeout(quietTimer);
-        quietTimer = setTimeout(() => {
-          if (!adMedia.paused) return;
-          silent();
-          adMedia.play().catch(() => restore(true));
-        }, HOLD_MAX_MS);
-      };
-      // A clip Google will not hand the browser comes through the app instead,
-      // so a refused address costs one fallback rather than the whole ad
+      // Google's own address carries the clip, so a play of an ad costs the
+      // deployment no bytes; a browser that refuses it gets the same clip
+      // through the app, which is the only copy that crosses the deployment
       let swapped = false;
-      adMedia.addEventListener('error', () => {
+      const throughApp = () => {
         const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(String(ad.media_url || ''));
-        if (!drive || swapped) {
-          restore(true);
-          return;
-        }
+        if (!drive || swapped) return;
         swapped = true;
         const proxy = '/api/drive/media/' + drive[1];
         // The page's own clip fallback may have swapped the address already
@@ -721,33 +707,16 @@ window.Ads = (function () {
           adMedia.src = proxy;
           adMedia.load();
         }
-        waitForTap();
-      });
-      playWithSound(adMedia, {
-        waitForTap: true,
-        onFail: () => { if (!swapped) restore(true); },
-        onBlocked: waitForTap,
-        onUnmuted: () => {
-          clearTimeout(quietTimer);
-          delete adMedia.dataset.sound;
-          soundBtn.hidden = true;
-          syncCoverSound();
-        }
-      });
-      soundBtn.addEventListener('click', event => {
-        event.stopPropagation();
-        clearTimeout(quietTimer);
-        delete adMedia.dataset.sound;
-        soundBtn.hidden = true;
-        adMedia.muted = false;
-        adMedia.volume = 1;
-        // Another clip may hold the sound already: then the cover stays quiet
-        syncCoverSound();
-        // The clip waits on its poster until this tap, so it starts here with
-        // its sound on; a browser that still refuses keeps the button up
-        const attempt = adMedia.play();
-        if (attempt && attempt.catch) attempt.catch(waitForTap);
-      });
+        playWithSound(adMedia, {});
+      };
+      // A refused address is not the end of the ad: the app's own copy is asked
+      // for instead, and only an ad whose clip never starts is dropped
+      adMedia.addEventListener('error', throughApp);
+      watchdog = setTimeout(() => { if (adMedia.paused) restore(true); }, 12000);
+      // The ad plays with its sound on from its first frame: a browser that
+      // refuses a sounding start runs it silently and brings the sound up at
+      // the member's first tap, with no button to press
+      playWithSound(adMedia, { onFail: throughApp });
     } else {
       if (adMedia.complete) fit();
       else adMedia.addEventListener('load', fit, { once: true });
