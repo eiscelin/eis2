@@ -179,14 +179,6 @@ window.Ads = (function () {
     return fbVideoUrl(ad.media_url, 1280);
   }
 
-  // A cover clip kept in Drive plays from the app's own route: some players
-  // refuse Google's download address, and the cover ad has no retry of its own,
-  // so the whole ad would vanish instead of playing
-  function coverVideoSrc(ad) {
-    const src = String(ad.media_url || '');
-    return /^\/api\/drive\/media\/[A-Za-z0-9_-]+$/.test(src) ? src : adVideoSrc(ad);
-  }
-
   function adPoster(ad) {
     return fbVideoPoster(ad.media_url, 960);
   }
@@ -681,7 +673,6 @@ window.Ads = (function () {
       // A clip shorter than the 30-second turn loops to fill it; a longer one is
       // cut when the next ad takes over
       adMedia.loop = true;
-      adMedia.addEventListener('error', () => restore(true));
       // The turn starts with the clip, so a blocked sound start does not eat
       // into the ad's 30 seconds; a lone ad keeps playing without a turn timer
       adMedia.addEventListener('playing', () => {
@@ -690,7 +681,10 @@ window.Ads = (function () {
       });
       const coverPoster = adPoster(ad);
       if (coverPoster) adMedia.setAttribute('poster', coverPoster);
-      adMedia.src = coverVideoSrc(ad);
+      // Google's own address carries the clip, so a play of an ad costs the
+      // deployment no bytes; a browser that refuses it gets the same clip
+      // through the app once, which is the only copy that crosses the deployment
+      adMedia.src = adVideoSrc(ad);
       const soundBtn = layer.querySelector('.fb-cover-ad-sound');
       // The ad's sound is on by default: a browser that refuses a sounding start
       // leaves the clip on its poster and starts it with sound at the member's
@@ -711,9 +705,27 @@ window.Ads = (function () {
           adMedia.play().catch(() => restore(true));
         }, HOLD_MAX_MS);
       };
+      // A clip Google will not hand the browser comes through the app instead,
+      // so a refused address costs one fallback rather than the whole ad
+      let swapped = false;
+      adMedia.addEventListener('error', () => {
+        const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(String(ad.media_url || ''));
+        if (!drive || swapped) {
+          restore(true);
+          return;
+        }
+        swapped = true;
+        const proxy = '/api/drive/media/' + drive[1];
+        // The page's own clip fallback may have swapped the address already
+        if (adMedia.getAttribute('src') !== proxy) {
+          adMedia.src = proxy;
+          adMedia.load();
+        }
+        waitForTap();
+      });
       playWithSound(adMedia, {
         waitForTap: true,
-        onFail: () => restore(true),
+        onFail: () => { if (!swapped) restore(true); },
         onBlocked: waitForTap,
         onUnmuted: () => {
           clearTimeout(quietTimer);
