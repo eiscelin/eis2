@@ -8,6 +8,7 @@ import mimetypes
 import email.utils
 import re
 import shutil
+import threading
 import time
 import urllib.request
 import urllib.parse
@@ -15,6 +16,17 @@ import urllib.error
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_VIDEO_BYTES = 100 * 1024 * 1024
+
+# A big phone video goes up in chunks: the browser keeps three in flight, so the
+# slow mobile uplink is never idle while the server hands the last chunk to
+# Drive, and a connection that drops carries on from what Drive really has
+# instead of sending the whole 99 MB again. Drive takes any chunk that is a
+# multiple of 256 KB, and the server only holds the chunks still on their way to
+# Google, so a 99 MB upload costs a few MB of memory instead of all of it.
+UPLOAD_CHUNK_ALIGN = 256 * 1024
+UPLOAD_SESSION_TTL = 2 * 60 * 60
+_upload_sessions = {}
+_upload_sessions_lock = threading.Lock()
 
 # The sandbox preview must always show the file being edited, so there the
 # browser revalidates every asset. Anywhere else (a plain server.py deployment)
@@ -64,8 +76,17 @@ def compressed_body(path, mtime, data):
     return packed, True
 
 
-def is_video(content_type):
-    return (content_type or '').startswith('video/')
+VIDEO_FILE_NAME = re.compile(r'\.(mp4|mov|m4v|webm|ogv|3gp|mkv|avi)$', re.I)
+
+
+def is_video(content_type, name=''):
+    """A clip picked on a phone can arrive with no type at all, so the name decides too."""
+    content_type = content_type or ''
+    if content_type.startswith('video/'):
+        return True
+    if content_type and content_type != 'application/octet-stream':
+        return False
+    return bool(VIDEO_FILE_NAME.search(urllib.parse.unquote(name or '')))
 
 
 def safe_filename(name, content_type):
@@ -85,12 +106,23 @@ GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token'
 GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 DRIVE_STATE_PATH = os.environ.get('DRIVE_STATE_PATH') or '/data/google-drive.json'
 DRIVE_MEDIA_PATH = re.compile(r'^/api/drive/media/([A-Za-z0-9_-]+)$')
+# The preview has no Drive of its own: Google only accepts the sign-in callback
+# of the address the account was connected on. When DRIVE_UPSTREAM names that
+# address (the live deployment, e.g. https://meday2026.vercel.app), every Drive
+# call the page makes is handed to it, so a photo or a 99 MB video uploaded in
+# the preview lands in the same Drive as the live site, and the clip plays back
+# from there. Unset, this server uses its own connection exactly as before.
+DRIVE_UPSTREAM = (os.environ.get('DRIVE_UPSTREAM') or '').strip().rstrip('/')
+DRIVE_RELAY_PATHS = ('/api/drive/status', '/api/drive/disconnect')
 
-# The sandbox preview keeps no Drive connection of its own: it borrows the one
-# the live deployment already holds, so a file uploaded in the preview lands in
-# the same Drive as the published site.
-DRIVE_UPSTREAM = (os.environ.get('DRIVE_UPSTREAM') or '').rstrip('/')
 
+def configured_app_url():
+    """The fixed public address, e.g. https://meday.vercel.app (PUBLIC_APP_URL).
+
+    Set it on a deployment whose host changes, so Google's registered callback
+    stays the same address instead of following the deployment host.
+    """
+    return (os.environ.get('PUBLIC_APP_URL') or '').strip().rstrip('/')
 
 def drive_upstream():
     """True when this server has no Drive connection and must borrow the live one."""
@@ -194,6 +226,13 @@ def drive_public_url(file_id, content_type):
     return 'https://lh3.googleusercontent.com/d/' + file_id
 
 
+def drive_error_message(error):
+    try:
+        return json.loads(error.read().decode())['error']['message'] or 'Google Drive upload failed'
+    except Exception:
+        return 'Google Drive upload failed'
+
+
 def drive_start_upload(content_type, filename, length, origin=''):
     """Open a resumable upload session, so a big video can go straight to Drive."""
     token = drive_access_token()
@@ -242,14 +281,178 @@ def share_drive_file(file_id):
         pass
 
 
-def drive_error_message(error):
-    """Google's own words about a refused upload, when it sends them."""
-    message = 'Google Drive upload failed'
+def _range_end(value):
+    match = re.match(r'bytes=(\d+)-(\d+)', value or '')
+    return int(match.group(2)) if match else -1
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Look at where Google sends the sign-in instead of following it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def drive_redirect_accepted(settings, redirect_uri):
+    """Whether Google will accept this exact callback address for the OAuth client."""
+    query = urllib.parse.urlencode({
+        'client_id': settings['client_id'],
+        'redirect_uri': redirect_uri,
+        'response_type': 'code',
+        'scope': GOOGLE_SCOPE,
+        'access_type': 'offline',
+        'prompt': 'consent',
+        'state': 'check'
+    })
+    opener = urllib.request.build_opener(_NoRedirect)
     try:
-        message = json.loads(error.read().decode())['error']['message'] or message
+        opener.open(GOOGLE_AUTH_URL + '?' + query, timeout=20).read()
+        return True
+    except urllib.error.HTTPError as e:
+        # Google bounces an unregistered callback to its error page
+        return 'authError' not in (e.headers.get('Location') or '')
     except Exception:
-        pass
-    return message
+        return None  # Google was unreachable: say nothing rather than guess
+
+
+class DriveUpload:
+    """One file on its way to Drive, chunk by chunk, in order.
+
+    The browser may have three chunks in flight at once, so they arrive out of
+    order. A single worker thread hands them to Drive in order, and a chunk's
+    request is answered only once Drive has really committed it — that is what
+    lets a dropped connection resume from the right place.
+    """
+
+    def __init__(self, url, total, content_type):
+        self.url = url
+        self.total = total
+        self.content_type = content_type
+        self.started = time.time()
+        self.forwarded = 0
+        self.pending = {}
+        self.result = None
+        self.error = None
+        self.cond = threading.Condition()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _put(self, offset, data):
+        """Send one block; returns (bytes Drive has, final JSON on the last one)."""
+        end = offset + len(data) - 1
+        request = urllib.request.Request(
+            self.url,
+            data=data,
+            method='PUT',
+            headers={
+                'Content-Type': self.content_type,
+                'Content-Length': str(len(data)),
+                'Content-Range': 'bytes %d-%d/%d' % (offset, end, self.total)
+            }
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=600) as res:
+                return end + 1, json.loads(res.read().decode() or '{}')
+        except urllib.error.HTTPError as e:
+            if e.code == 308:
+                # Accepted but not the last block: Range says how far it got
+                return _range_end(e.headers.get('Range')) + 1, None
+            if e.code >= 500 or e.code == 429:
+                raise IOError('Google Drive is busy')
+            raise RuntimeError(drive_error_message(e))
+
+    def _committed(self):
+        """How far Drive really has the file, asked after a connection dropped."""
+        request = urllib.request.Request(
+            self.url,
+            data=b'',
+            method='PUT',
+            headers={'Content-Range': 'bytes */%d' % self.total}
+        )
+        try:
+            urllib.request.urlopen(request, timeout=60).read()
+            return self.total
+        except urllib.error.HTTPError as e:
+            if e.code == 308:
+                return _range_end(e.headers.get('Range')) + 1
+            raise RuntimeError(drive_error_message(e))
+
+    def _forward(self, offset, data):
+        for attempt in range(3):
+            try:
+                return self._put(offset, data)
+            except RuntimeError:
+                raise
+            except Exception:
+                if attempt == 2:
+                    raise
+                time.sleep(0.5 + attempt)
+                committed = self._committed()
+                if committed > offset:
+                    data = data[committed - offset:]
+                    offset = committed
+                if not data:
+                    return offset, None
+        raise RuntimeError('Google Drive upload failed')
+
+    def _run(self):
+        try:
+            while True:
+                with self.cond:
+                    while (not self.error and self.forwarded < self.total
+                           and self.forwarded not in self.pending):
+                        if time.time() - self.started > UPLOAD_SESSION_TTL:
+                            raise RuntimeError('the upload was abandoned')
+                        self.cond.wait(timeout=30)
+                    if self.error or self.forwarded >= self.total:
+                        return
+                    data = self.pending.pop(self.forwarded)
+                committed, result = self._forward(self.forwarded, data)
+                with self.cond:
+                    if committed > self.forwarded:
+                        self.forwarded = committed
+                    if result and result.get('id'):
+                        self.result = result
+                    self.cond.notify_all()
+        except Exception as e:
+            with self.cond:
+                self.error = str(e)
+                self.cond.notify_all()
+
+    def push(self, start, data):
+        """Take one chunk and wait until Drive has it."""
+        with self.cond:
+            if self.error:
+                raise RuntimeError(self.error)
+            if start < self.forwarded:
+                # A retried chunk Drive already has (or part of it) goes on from there
+                data = data[self.forwarded - start:]
+                start = self.forwarded
+            if not data:
+                return self.forwarded
+            end = start + len(data)
+            self.pending[start] = data
+            self.cond.notify_all()
+            deadline = time.time() + 600
+            while not self.error and self.forwarded < end:
+                left = deadline - time.time()
+                if left <= 0:
+                    raise RuntimeError('Google Drive did not take the upload in time')
+                self.cond.wait(timeout=min(left, 30))
+            if self.error:
+                raise RuntimeError(self.error)
+            return self.forwarded
+
+    def finish(self):
+        with self.cond:
+            deadline = time.time() + 900
+            while not self.error and not self.result:
+                left = deadline - time.time()
+                if left <= 0:
+                    raise RuntimeError('Google Drive did not finish the upload in time')
+                self.cond.wait(timeout=min(left, 30))
+            if self.error:
+                raise RuntimeError(self.error)
+            return self.result
 
 
 def drive_upload(data, content_type, filename):
@@ -294,6 +497,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         suffix = os.environ.get('BASE44_PUBLIC_HOST_SUFFIX', '')
         if suffix:
             return 'https://3000-' + suffix
+        return configured_app_url() or self.request_origin()
+
+    def request_origin(self):
+        """The address this request actually arrived on."""
         proto = self.headers.get('X-Forwarded-Proto') or 'https'
         host = self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or 'localhost'
         return proto + '://' + host
@@ -311,10 +518,31 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             'redirectUri': self.drive_redirect_uri()
         })
 
+    def serve_drive_redirect_check(self):
+        """Tell the admin panel whether Google accepts the callback address yet."""
+        settings = google_oauth_settings()
+        if not settings:
+            return self.send_json(200, {'ok': False, 'reason': 'missing'})
+        accepted = drive_redirect_accepted(settings, self.drive_redirect_uri())
+        self.send_json(200, {'ok': accepted is not False, 'unknown': accepted is None})
+
     def start_drive_oauth(self):
         settings = google_oauth_settings()
         if not settings:
             return self.redirect('/?drive=missing#/Admin')
+        # Begin on the fixed address Google sends the browser back to, so the
+        # callback finds the state this server recorded. `canonical` stops a
+        # proxy that rewrites the host from bouncing forever. The Base44
+        # preview already serves its public address, so it never hops.
+        app_url = configured_app_url()
+        asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        if (
+            app_url
+            and not os.environ.get('BASE44_PUBLIC_HOST_SUFFIX')
+            and app_url != self.request_origin()
+            and 'canonical' not in asked
+        ):
+            return self.redirect(app_url + '/oauth/google/start?canonical=1')
         state = uuid.uuid4().hex
         now = time.time()
         for key, started in list(_drive_states.items()):
@@ -376,13 +604,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if not google_oauth_settings() or not drive_state().get('refresh_token'):
             return self.send_json(501, {'error': 'Google Drive is not connected'})
         content_type = self.headers.get('Content-Type') or 'image/jpeg'
-        limit = MAX_VIDEO_BYTES if is_video(content_type) else MAX_UPLOAD_BYTES
+        name = self.headers.get('X-File-Name') or ''
+        limit = MAX_VIDEO_BYTES if is_video(content_type, name) else MAX_UPLOAD_BYTES
         length = int(self.headers.get('Content-Length') or 0)
         if length <= 0 or length > limit:
             return self.send_json(413, {'error': 'File must be smaller than %d MB' % (limit // (1024 * 1024))})
         data = self.rfile.read(length)
         try:
-            url = drive_upload(data, content_type, self.headers.get('X-File-Name') or '')
+            url = drive_upload(data, content_type, name)
         except urllib.error.HTTPError as e:
             return self.send_json(502, {'error': drive_error_message(e)})
         except Exception as e:
@@ -411,6 +640,95 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.send_json(502, {'error': str(e)})
         return self.send_json(200, {'uploadUrl': upload_url})
 
+    def upload_session_id(self):
+        query = urllib.parse.urlparse(self.path).query
+        return urllib.parse.parse_qs(query).get('id', [''])[0]
+
+    def drive_upload_start(self):
+        """Open a resumable upload so the browser can send the file in chunks."""
+        if not google_oauth_settings() or not drive_state().get('refresh_token'):
+            return self.send_json(501, {'error': 'Google Drive is not connected'})
+        content_type = self.headers.get('Content-Type') or 'image/jpeg'
+        name = self.headers.get('X-File-Name') or ''
+        limit = MAX_VIDEO_BYTES if is_video(content_type, name) else MAX_UPLOAD_BYTES
+        try:
+            size = int(self.headers.get('X-File-Size') or 0)
+        except ValueError:
+            size = 0
+        if size <= 0 or size > limit:
+            return self.send_json(413, {'error': 'File must be smaller than %d MB' % (limit // (1024 * 1024))})
+        try:
+            upload_url = drive_start_upload(content_type, name, size)
+        except urllib.error.HTTPError as e:
+            return self.send_json(502, {'error': drive_error_message(e)})
+        except Exception as e:
+            return self.send_json(502, {'error': str(e)})
+        session_id = uuid.uuid4().hex
+        with _upload_sessions_lock:
+            cutoff = time.time() - UPLOAD_SESSION_TTL
+            for key, old in list(_upload_sessions.items()):
+                if old.started < cutoff:
+                    old.error = old.error or 'the upload was abandoned'
+                    del _upload_sessions[key]
+            _upload_sessions[session_id] = DriveUpload(upload_url, size, content_type)
+        return self.send_json(200, {'id': session_id, 'size': size})
+
+    def drive_upload_chunk(self):
+        """One chunk of the file; answers once Drive has committed it."""
+        # An answer given before the body is read leaves bytes in the pipe, so
+        # the connection is closed rather than reused for the next chunk
+        self.close_connection = True
+        with _upload_sessions_lock:
+            session = _upload_sessions.get(self.upload_session_id())
+        if not session:
+            return self.send_json(404, {'error': 'That upload has expired — please try again'})
+        match = re.match(r'bytes (\d+)-(\d+)/(\d+)', self.headers.get('Content-Range') or '')
+        if not match:
+            return self.send_json(400, {'error': 'A chunk needs a Content-Range'})
+        start, end, total = (int(match.group(i)) for i in (1, 2, 3))
+        if (total != session.total or end < start or end >= total
+                or start % UPLOAD_CHUNK_ALIGN):
+            return self.send_json(400, {'error': 'That chunk does not fit the upload'})
+        data = self.rfile.read(end - start + 1)
+        self.close_connection = len(data) != end - start + 1
+        if self.close_connection:
+            return self.send_json(400, {'error': 'The chunk did not arrive in full'})
+        try:
+            received = session.push(start, data)
+        except Exception as e:
+            return self.send_json(502, {'error': str(e)})
+        return self.send_json(200, {'received': received})
+
+    def drive_upload_finish(self):
+        session_id = self.upload_session_id()
+        with _upload_sessions_lock:
+            session = _upload_sessions.get(session_id)
+        if not session:
+            return self.send_json(404, {'error': 'That upload has expired — please try again'})
+        try:
+            result = session.finish()
+        except Exception as e:
+            with _upload_sessions_lock:
+                _upload_sessions.pop(session_id, None)
+            return self.send_json(502, {'error': str(e)})
+        with _upload_sessions_lock:
+            _upload_sessions.pop(session_id, None)
+        file_id = (result or {}).get('id')
+        if not file_id:
+            return self.send_json(502, {'error': 'Google Drive did not return the file'})
+        share_drive_file(file_id)
+        return self.send_json(200, {'url': drive_public_url(file_id, session.content_type)})
+
+    def drive_upload_abort(self):
+        session_id = self.upload_session_id()
+        with _upload_sessions_lock:
+            session = _upload_sessions.pop(session_id, None)
+        if session:
+            with session.cond:
+                session.error = session.error or 'the upload was cancelled'
+                session.cond.notify_all()
+        return self.send_json(200, {'ok': True})
+
     def drive_finish_request(self):
         """Shares a file the browser uploaded itself, and gives back its address."""
         file_id = self.headers.get('X-File-Id') or ''
@@ -426,14 +744,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         """Hands a storage request to the live deployment that holds the Drive
         account, and streams its answer back."""
         body = b''
-        if self.command == 'POST':
+        if self.command in ('POST', 'PUT'):
             length = int(self.headers.get('Content-Length') or 0)
             if length > MAX_VIDEO_BYTES:
                 return self.send_json(413, {'error': 'File is too large'})
             body = self.rfile.read(length) if length else b''
         headers = {}
-        for name in ('Content-Type', 'X-File-Name', 'X-File-Size', 'X-File-Id',
-                     'Origin', 'Range', 'Accept'):
+        for name in ('Content-Type', 'Content-Range', 'Range', 'Accept',
+                     'X-File-Name', 'X-File-Size', 'X-File-Id', 'X-Drive-Upload',
+                     'Origin'):
             value = self.headers.get(name)
             if value:
                 headers[name] = value
@@ -448,15 +767,34 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             method=self.command
         )
         try:
-            upstream = urllib.request.urlopen(request, timeout=120)
+            upstream = urllib.request.urlopen(request, timeout=180)
         except urllib.error.HTTPError as error:
-            upstream = error
+            upstream = error  # its own answer, with the reason the page shows
         except Exception:
             return self.send_json(502, {'error': 'The live site could not be reached'})
         with upstream:
-            self.send_response(getattr(upstream, 'status', None) or upstream.code)
-            for name in ('Content-Type', 'Content-Length', 'Content-Range',
-                         'Accept-Ranges', 'Cache-Control'):
+            status = getattr(upstream, 'status', None) or upstream.code
+            content_type = upstream.headers.get('Content-Type') or 'application/json'
+            if 'json' in content_type:
+                payload = upstream.read()
+                # A stored clip is served by the live site, so the preview plays
+                # it from there instead of looking for a local copy
+                payload = payload.replace(
+                    b'"/api/drive/media/',
+                    ('"' + DRIVE_UPSTREAM + '/api/drive/media/').encode()
+                )
+                self.send_response(status)
+                self.send_header('Content-Type', content_type)
+                self.send_header('Content-Length', str(len(payload)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(payload)
+                return
+            # A video streams straight through, Range requests and all
+            self.send_response(status)
+            self.send_header('Content-Type', content_type)
+            for name in ('Content-Length', 'Content-Range', 'Accept-Ranges', 'Cache-Control'):
                 value = upstream.headers.get(name)
                 if value:
                     self.send_header(name, value)
@@ -492,9 +830,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             token = drive_access_token()
         except Exception:
-            return self.send_error(502)
+            token = None
+        # A clip is shared anyone-with-the-link, so Drive's own download can serve
+        # it when the app has no connection of its own (the preview) — the
+        # connected account's copy is still tried first when there is one
         if not token:
-            return self.send_error(404)
+            return self.serve_public_drive_media(file_id)
         for attempt in (0, 1):
             headers = {'Authorization': 'Bearer ' + token}
             if self.headers.get('Range'):
@@ -518,6 +859,33 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.send_error(e.code if e.code in (401, 403, 404) else 502)
             except Exception:
                 return self.send_error(502)
+        self.stream_drive_media(upstream)
+
+    def serve_public_drive_media(self, file_id):
+        """Drive's own download for a file shared with anyone who has the link.
+
+        Every file the app stores is shared that way, so a clip still plays when
+        the app has no connected account of its own — the preview keeps its own
+        callback and has none. Range requests pass straight through, so a phone
+        starts the clip at once instead of waiting for the whole file.
+        """
+        headers = {}
+        if self.headers.get('Range'):
+            headers['Range'] = self.headers.get('Range')
+        request = urllib.request.Request(
+            'https://drive.usercontent.google.com/download?id=%s&export=download'
+            % urllib.parse.quote(file_id),
+            headers=headers
+        )
+        try:
+            upstream = urllib.request.urlopen(request, timeout=60)
+        except urllib.error.HTTPError as e:
+            return self.send_error(e.code if e.code in (403, 404) else 502)
+        except Exception:
+            return self.send_error(502)
+        self.stream_drive_media(upstream)
+
+    def stream_drive_media(self, upstream):
         with upstream:
             self.send_response(upstream.status)
             self.send_header('Content-Type', upstream.headers.get('Content-Type') or 'application/octet-stream')
@@ -526,7 +894,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 if value:
                     self.send_header(name, value)
             self.send_header('Accept-Ranges', 'bytes')
-            self.send_header('Cache-Control', 'public, max-age=3600')
+            # A Drive file never changes, so a clip a member has already watched
+            # replays from the phone's own cache instead of coming down again
+            self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
             self.end_headers()
             if self.command == 'HEAD':
                 return
@@ -626,17 +996,30 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split('?')[0]
-        if path in ('/api/drive/upload', '/api/drive/session',
-                    '/api/drive/finish', '/api/drive/disconnect'):
-            if drive_upstream():
-                return self.proxy_drive()
-            if path == '/api/drive/upload':
-                return self.drive_upload_request()
-            if path == '/api/drive/session':
-                return self.drive_session_request()
-            if path == '/api/drive/finish':
-                return self.drive_finish_request()
+        if drive_upstream() and (path.startswith('/api/drive/') or path in DRIVE_RELAY_PATHS):
+            return self.proxy_drive()
+        if path == '/api/drive/upload':
+            return self.drive_upload_request()
+        if path == '/api/drive/upload/start':
+            return self.drive_upload_start()
+        if path == '/api/drive/upload/finish':
+            return self.drive_upload_finish()
+        if path == '/api/drive/upload/abort':
+            return self.drive_upload_abort()
+        if path == '/api/drive/session':
+            return self.drive_session_request()
+        if path == '/api/drive/finish':
+            return self.drive_finish_request()
+        if path == '/api/drive/disconnect':
             return self.drive_disconnect()
+        return self.send_error(404)
+
+    def do_PUT(self):
+        path = self.path.split('?')[0]
+        if drive_upstream() and path == '/api/drive/upload/chunk':
+            return self.proxy_drive()
+        if path == '/api/drive/upload/chunk':
+            return self.drive_upload_chunk()
         return self.send_error(404)
 
     def do_HEAD(self):
@@ -654,6 +1037,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/config.js' or self.path.startswith('/config.js?'):
             return self.serve_config()
         path = self.path.split('?')[0]
+        if drive_upstream() and path in DRIVE_RELAY_PATHS:
+            return self.proxy_drive()
         if path == '/oauth/google/start':
             if drive_upstream():
                 return self.redirect(DRIVE_UPSTREAM + '/oauth/google/start')
@@ -664,6 +1049,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if drive_upstream():
                 return self.proxy_drive()
             return self.serve_drive_status()
+        if path == '/api/drive/redirect-check':
+            return self.serve_drive_redirect_check()
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
             if drive_upstream():
@@ -673,6 +1060,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
-    os.chdir('/app')
+    # The folder this file sits in is the site, wherever it is deployed
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    # A host that hands the app its port (Render, Railway, Fly) keeps it; the
+    # sandbox container listens on 80
+    port = int(os.environ.get('PORT') or 80)
     # Threaded so an upload never blocks page loads
-    http.server.ThreadingHTTPServer(('0.0.0.0', 80), Handler).serve_forever()
+    http.server.ThreadingHTTPServer(('0.0.0.0', port), Handler).serve_forever()

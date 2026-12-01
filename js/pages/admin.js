@@ -792,7 +792,7 @@ var Pages = window.Pages || {};
     body.querySelector('#adminAdUpload').addEventListener('click', async () => {
       if (state.adsMissing) return showToast('Run 026_create_ads.sql in Supabase, then try again', 'error', 6000);
       if (!pickedAdFile) return showToast('Choose an ad image or video first', 'error');
-      const isVideo = String(pickedAdFile.type || '').startsWith('video/');
+      const isVideo = fbFileIsVideo(pickedAdFile);
       if (isVideo && pickedAdFile.size > 100 * 1024 * 1024) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
       if (!isVideo && pickedAdFile.size > 20 * 1024 * 1024) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
       const contactType = contactTypeSel.value;
@@ -1229,6 +1229,8 @@ var Pages = window.Pages || {};
     const overlayBtn = state.settings.overlay_button !== 'false';
     const coverVideo = state.settings.cover_video !== 'false';
     const videoPosts = state.settings.video_posts !== 'false';
+    const videoReactions = state.settings.video_reactions !== 'false';
+    const videoProfile = state.settings.video_profile !== 'false';
     const guestSend = state.settings.guest_chat_send !== 'false';
     body.innerHTML = `
       <section class="admin-card">
@@ -1263,6 +1265,20 @@ var Pages = window.Pages || {};
             <div class="admin-setting-desc">Members can attach a video to a post. Turn it off and the Video button disappears from every composer.</div>
           </div>
           <button class="admin-switch${videoPosts ? ' on' : ''}" id="adminVideoPostToggle" type="button" role="switch" aria-checked="${videoPosts}" aria-label="Allow video posts"><i></i></button>
+        </div>
+        <div class="admin-setting">
+          <div>
+            <div class="admin-setting-name">Video reactions</div>
+            <div class="admin-setting-desc">Members can upload a video of 5 seconds or less as their reaction. Turn it off and the reaction picker offers photos only.</div>
+          </div>
+          <button class="admin-switch${videoReactions ? ' on' : ''}" id="adminVideoReactionToggle" type="button" role="switch" aria-checked="${videoReactions}" aria-label="Allow video reactions"><i></i></button>
+        </div>
+        <div class="admin-setting">
+          <div>
+            <div class="admin-setting-name">Video profile pictures</div>
+            <div class="admin-setting-desc">Members can use a video of 5 seconds or less as their profile picture. Turn it off and a profile picture accepts pictures only.</div>
+          </div>
+          <button class="admin-switch${videoProfile ? ' on' : ''}" id="adminVideoProfileToggle" type="button" role="switch" aria-checked="${videoProfile}" aria-label="Allow video profile pictures"><i></i></button>
         </div>
         <div class="admin-setting">
           <div>
@@ -1307,6 +1323,12 @@ var Pages = window.Pages || {};
     bindSwitch(body, '#adminVideoPostToggle', 'video_posts',
       'Members can post videos', 'Video posts are off — the Video button is gone',
       '021_add_cover_video_and_video_post_settings.sql');
+    bindSwitch(body, '#adminVideoReactionToggle', 'video_reactions',
+      'Members can use video reactions', 'Video reactions are off — photos only',
+      '035_add_video_reaction_and_profile_settings.sql');
+    bindSwitch(body, '#adminVideoProfileToggle', 'video_profile',
+      'Members can use a video profile picture', 'Video profile pictures are off — pictures only',
+      '035_add_video_reaction_and_profile_settings.sql');
     bindSwitch(body, '#adminGuestSendToggle', 'guest_chat_send',
       'Guests can send in group chats', 'Guest sending is off — guests can read only',
       '024_add_guest_chat_setting.sql');
@@ -1327,10 +1349,21 @@ var Pages = window.Pages || {};
     badge.textContent = status.connected ? 'Connected' : 'Not connected';
     badge.className = 'admin-badge ' + (status.connected ? 'admin-badge-active' : 'admin-badge-pending');
 
+    // The Google sign-in finishes in its own tab, so this card catches up as
+    // soon as the member comes back to this one
+    if (renderStorageCard.onFocus) window.removeEventListener('focus', renderStorageCard.onFocus);
+    renderStorageCard.onFocus = () => {
+      if (!document.body.contains(target)) return;
+      renderStorageCard.check = null; // the console may have been changed meanwhile
+      renderStorageCard(body);
+    };
+    window.addEventListener('focus', renderStorageCard.onFocus);
+
     if (status.connected) {
       target.innerHTML = `
         <p class="admin-hint">Uploads are saved in ${fbEscape(status.email || 'your Google Drive')}.</p>
         <div class="admin-me-actions">
+          <a class="admin-approve" href="/oauth/google/start" target="_blank" rel="noopener">Reconnect Google Drive</a>
           <button class="admin-tool" id="driveDisconnect" type="button">Disconnect Google Drive</button>
         </div>`;
       target.querySelector('#driveDisconnect').addEventListener('click', async () => {
@@ -1347,8 +1380,9 @@ var Pages = window.Pages || {};
       return;
     }
 
+    const redirectUri = status.redirectUri || location.origin + '/oauth/google/callback';
+
     if (!status.configured) {
-      const redirectUri = status.redirectUri || location.origin + '/oauth/google/callback';
       target.innerHTML = `
         <p class="admin-hint">Google sign-in is not set up yet. In Google Cloud Console, enable the Google Drive API and create an OAuth client of type “Web application”, add this authorized redirect URI, then set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for the app:</p>
         <p class="admin-hint"><code class="admin-redirect">${fbEscape(redirectUri)}</code></p>`;
@@ -1365,8 +1399,41 @@ var Pages = window.Pages || {};
     target.innerHTML = `
       <p class="admin-hint">Sign in with the Google account whose storage you want to use. Only the files this app creates are visible to it.</p>
       <div class="admin-me-actions">
-        <a class="admin-approve" href="/oauth/google/start">Connect Google Drive</a>
-      </div>`;
+        <a class="admin-approve" href="/oauth/google/start" target="_blank" rel="noopener">Connect Google Drive</a>
+        <button class="admin-tool" id="driveCopy" type="button">Copy redirect URI</button>
+      </div>
+      <p class="admin-hint">Google only accepts this exact address. If it says the redirect URI does not match, paste it into the OAuth client in Google Cloud Console (Credentials → your Web application client → Authorized redirect URIs), then connect again:</p>
+      <p class="admin-hint"><code class="admin-redirect">${fbEscape(redirectUri)}</code></p>`;
+    target.querySelector('#driveCopy').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(redirectUri);
+        showToast('Redirect URI copied', 'success');
+      } catch {
+        showToast('Copy the address shown below', 'error');
+      }
+    });
+
+    // Ask Google whether it takes this exact address, so the member learns it
+    // here instead of on Google's error page
+    const line = document.createElement('p');
+    line.className = 'admin-hint';
+    line.id = 'driveCheck';
+    line.textContent = 'Checking this address with Google…';
+    target.appendChild(line);
+    if (!renderStorageCard.check) {
+      renderStorageCard.check = fetch('/api/drive/redirect-check')
+        .then(res => (res.ok ? res.json() : { unknown: true }))
+        .catch(() => ({ unknown: true }));
+    }
+    renderStorageCard.check.then(check => {
+      const shown = target.querySelector('#driveCheck');
+      if (!shown) return;
+      if (check.unknown) { shown.remove(); return; }
+      shown.className = 'admin-hint ' + (check.ok ? 'drive-check-ok' : 'drive-check-bad');
+      shown.textContent = check.ok
+        ? 'Google accepts this address — connect above.'
+        : 'Google does not accept this address yet. Add it to the OAuth client in Google Cloud Console, then come back to this tab.';
+    });
   }
 
   // ===================== My profile =====================

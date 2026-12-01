@@ -35,8 +35,21 @@ function fbFollowerLabel(count, views) {
     + fbStatCount(views, FB_VIEW_FLOOR) + ' views';
 }
 
-// The landing page cover, used as the cover of members who have not picked one
-var FB_DEFAULT_COVER = '/img/landing-cover.jpg';
+// The cover of members who have not picked one yet. The banner itself is painted
+// by CSS on .fb-cover--default, so a cover that fails to load never leaves a
+// broken picture in the header — not even while the banner file is still coming
+var FB_DEFAULT_COVER = '/img/default-cover.jpg';
+
+// A stored cover that will not load (an old Cloudinary link) shows the banner
+function fbCoverFallback(el) {
+  const cover = el.closest('.fb-cover');
+  el.onerror = null;
+  el.remove();
+  if (!cover) return;
+  cover.classList.add('fb-cover--default');
+  cover.classList.remove('fb-cover--media');
+  cover.querySelector('.fb-cover-expand')?.remove();
+}
 
 function fbAvatar(name, cls) {
   const initial = ((name || '?').trim()[0] || '?').toUpperCase();
@@ -124,13 +137,12 @@ function fbImageUrl(url, width) {
   // width, so the feed never pulls the full-size original
   const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
   if (drive) {
-    const w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
-    return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (w || 1200);
+    return 'https://drive.google.com/thumbnail?id=' + drive[1] + '&sz=w' + (width || 1200);
   }
   if (!width || !/res\.cloudinary\.com\/[^/]+\/image\/upload\//.test(src)) return src;
   if (/\/image\/upload\/[^/]*(f_auto|q_auto|w_\d)/.test(src)) return src;
-  // A lite device is handed a smaller picture for the same slot
-  let w = window.DeviceProfile ? DeviceProfile.imageWidth(width) : width;
+  // The slot's own width, never wider than a phone draws cheaply
+  let w = width;
   // A phone draws every slot in a narrow column, so a 960px copy is already
   // sharp there and arrives far sooner over mobile data
   if (w && window.innerWidth < 700) w = Math.min(w, 960);
@@ -140,11 +152,21 @@ function fbImageUrl(url, width) {
 // The same for a video: Cloudinary re-encodes it at the width the card shows
 // and at automatic quality, so a phone pulls a fraction of the original bytes
 // before the first frame plays
+//
+// A clip kept in Drive is shared with anyone who has the link, so Google's own
+// download address can hand the bytes to the player: the app carries none of
+// them. video-visibility.js puts the app route back when a player refuses it
+function fbDriveVideoUrl(id) {
+  return 'https://drive.usercontent.google.com/download?id=' + id + '&export=download&confirm=t';
+}
+
 function fbVideoUrl(url, width) {
   const src = String(url || '');
+  const drive = /^\/api\/drive\/media\/([A-Za-z0-9_-]+)$/.exec(src);
+  if (drive) return fbDriveVideoUrl(drive[1]);
   if (!/res\.cloudinary\.com\/[^/]+\/video\/upload\//.test(src)) return src;
   if (/\/video\/upload\/[^/]*(q_auto|w_\d|f_auto)/.test(src)) return src;
-  let w = width && window.DeviceProfile ? DeviceProfile.videoWidth(width) : width;
+  let w = width;
   // A phone plays a clip in a narrow column: 720px starts playing a whole lot
   // sooner than the wide desktop copy
   if (w && window.innerWidth < 700) w = Math.min(w, 720);
@@ -165,7 +187,16 @@ function fbVideoPoster(url, width) {
   if (!match) return '';
   const name = match[2].replace(/\.[a-z0-9]+$/i, '') + '.jpg';
   const w = width || 720;
-  return match[1] + 'so_0,w_' + (window.DeviceProfile ? DeviceProfile.videoWidth(w) : w) + ',q_auto/' + name;
+  return match[1] + 'so_0,w_' + w + ',q_auto/' + name;
+}
+
+// A clip picked on a phone sometimes arrives with no type at all (an Android
+// file manager, a converted clip), so the name's extension decides too — a
+// video must never be held to the 20 MB photo limit.
+function fbFileIsVideo(file) {
+  const type = String((file && file.type) || '');
+  if (type && type !== 'application/octet-stream') return type.indexOf('video/') === 0;
+  return /\.(mp4|mov|m4v|webm|ogv|3gp|mkv|avi)$/i.test(String((file && file.name) || ''));
 }
 
 // Loads a page script the first time that page is opened, so members who never

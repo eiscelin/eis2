@@ -1,0 +1,37 @@
+# Render blueprint for the whole app: it is one Python process (server.py), with
+# no build step and no dependencies, so a plain web service runs it as-is.
+#
+# The disk keeps the Drive connection: server.py saves the refresh token as a
+# file, and without a disk it would be lost on every deploy. A disk needs the
+# Starter plan (the free plan also sleeps and has no disk).
+services:
+  - type: web
+    name: meday
+    runtime: python
+    plan: starter
+    buildCommand: echo "no build step"
+    startCommand: python server.py
+    healthCheckPath: /
+    disk:
+      name: drive-state
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
+      # Where server.py keeps the Google Drive connection on the disk
+      - key: DRIVE_STATE_PATH
+        value: /data/google-drive.json
+      # The service's own address, e.g. https://meday.onrender.com. Google only
+      # accepts the callback of the address the account was connected on, so
+      # this keeps one callback to register instead of one per deploy.
+      - key: PUBLIC_APP_URL
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false

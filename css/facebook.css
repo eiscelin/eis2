@@ -33,10 +33,13 @@
   --fb-glass-strong: rgba(24, 27, 33, 0.32);
   /* the thin refractive stroke around the silhouette, pale like the lit edges */
   --fb-glass-edge: rgba(224, 247, 250, 0.20);
-  --fb-glass-blur: blur(2.5px) saturate(115%);
+  /* No live backdrop blur on any device: a cheap Android GPU cannot keep up
+     with one while the feed scrolls or a video plays, so the panes keep their
+     fill, edges and glints and the app paints the same on every phone */
+  --fb-glass-blur: none;
   /* the small chips sitting on cover art keep their own radius */
-  --fb-blur-chip: blur(2px);
-  --fb-blur-pill: blur(6px);
+  --fb-blur-chip: none;
+  --fb-blur-pill: none;
   --fb-glass-sheen:
     /* one prominent soft white streak along the top-right → bottom-left diagonal */
     linear-gradient(135deg, rgba(255, 255, 255, 0) 25%, rgba(255, 255, 255, 0.06) 36%, rgba(255, 255, 255, 0.18) 46%, rgba(255, 255, 255, 0.06) 57%, rgba(255, 255, 255, 0) 71%),
@@ -657,8 +660,14 @@ tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
 /* Empty cover: black until the owner picks a photo or video */
 .fb-cover--empty { background: #000; }
 .fb-cover--empty::before { display: none; }
-/* Default cover: the landing cover, shown at the same size as on the landing page */
-.fb-cover.fb-cover--default { height: auto; aspect-ratio: 2185 / 720; }
+/* Default cover: the banner shown to a member who has not picked one yet. It is
+   painted here rather than as an <img>, so a dead stored link can never leave a
+   broken image in the header */
+.fb-cover.fb-cover--default {
+  height: auto;
+  aspect-ratio: 2185 / 720;
+  background: #000 url('/img/default-cover.jpg') center / cover no-repeat;
+}
 .fb-cover--default::before { display: none; }
 .fb-cover::before {
   content: 'f';
@@ -2036,6 +2045,8 @@ a.admin-tool { text-decoration: none; display: inline-flex; align-items: center;
 .admin-tool.active { background: rgba(24, 119, 242, 0.2); border-color: rgba(24, 119, 242, 0.6); color: var(--fb-blue-hover); }
 .admin-hint { margin: 0; padding: 0.55rem 0.95rem; color: var(--fb-muted); font-size: 0.8rem; }
 .admin-redirect { display: block; margin-top: 0.35rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem; word-break: break-all; color: var(--fb-text); }
+.drive-check-ok { color: #7ee2a0; }
+.drive-check-bad { color: #fca5a5; }
 .admin-empty { padding: 1.25rem; }
 
 .admin-row {
@@ -3462,25 +3473,6 @@ html.fb-ad-hold, html.fb-ad-hold body { overflow: hidden; }
 .fb-edit-modal .fb-share-foot { gap: 0.5rem; padding-top: 0.85rem; }
 .fb-edit-modal .fb-share-foot .fb-btn { padding: 0.55rem 1rem; }
 
-/* ===================== Lite device (weak phone) =====================
-   js/device-profile.js puts .fb-lite on <html> when the device reports few
-   cores or little memory, or the connection is slow / data saving. Every
-   feature stays; only the paint-heavy parts go. A live backdrop blur is the
-   one effect a cheap Android GPU cannot keep up with while the feed scrolls or
-   a video plays, so the panes keep their fill, edges and glints and lose the
-   blur behind them — including the few spots that ask for a blur of their own
-   instead of the shared token. */
-html.fb-lite {
-  --fb-glass-blur: none;
-  --fb-blur-chip: none;
-  --fb-blur-pill: none;
-}
-html.fb-lite .fb-cover-badge,
-html.fb-lite .fb-cover-expand,
-html.fb-lite .fb-overlay-sound {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
 
 
 

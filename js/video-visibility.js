@@ -59,10 +59,30 @@ window.VideoVisibility = (function () {
     });
   }, { threshold: [0, 0.25, 0.5, 0.75, 0.9, 1] });
 
+  // A clip the member is about to reach starts coming down one screen early, so
+  // the tap finds its first frames already buffered instead of waiting on the
+  // network. Only clips near the viewport are warmed, so a feed of videos never
+  // buffers them all at once
+  function warm(video) {
+    if (isAd(video) || video.preload !== 'none' || video.dataset.warmed) return;
+    video.dataset.warmed = '1';
+    video.preload = 'auto';
+    video.load();
+  }
+
+  const nearby = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      nearby.unobserve(entry.target);
+      warm(entry.target);
+    });
+  }, { rootMargin: '100% 0px' });
+
   function watch(video) {
     if (!video || video.tagName !== 'VIDEO' || isAd(video) || watched.has(video)) return;
     watched.add(video);
     observer.observe(video);
+    nearby.observe(video);
   }
 
   function scan(root) {
@@ -86,6 +106,21 @@ window.VideoVisibility = (function () {
     if (video && video.tagName === 'VIDEO') syncCards(video);
   }, true);
 
+  // Google's own download address is not always accepted by a player. A clip it
+  // refuses comes back through the app's route instead, which streams the same
+  // file, so the video plays whichever address the browser takes
+  document.addEventListener('error', event => {
+    const video = event.target;
+    if (!video || video.tagName !== 'VIDEO') return;
+    const direct = /^https:\/\/drive\.usercontent\.google\.com\/download\?id=([A-Za-z0-9_-]+)/.exec(
+      String(video.getAttribute('src') || '')
+    );
+    if (!direct) return;
+    video.src = '/api/drive/media/' + direct[1];
+    if (video.dataset.warmed) video.preload = 'auto';
+    video.load();
+  }, true);
+
   // A hidden tab has nobody watching it: every clip that is not an ad stops, so
   // a phone in a pocket is not decoding video and spending its battery
   document.addEventListener('visibilitychange', () => {
@@ -96,6 +131,27 @@ window.VideoVisibility = (function () {
       pauseQuietly(video);
     });
   });
+
+  // A feed clip the member has not reached yet still warms when a finger lands
+  // on it, so the tap never waits on the network either way
+  document.addEventListener('pointerdown', event => {
+    const video = event.target && event.target.closest ? event.target.closest('video') : null;
+    // Only a clip that has not started: one already played keeps its place
+    if (!video || video.currentTime > 0) return;
+    warm(video);
+  }, true);
+
+  // A tap on the clip starts it, whatever the browser's own player makes of the
+  // click: the member asked for the video, so it plays
+  document.addEventListener('click', event => {
+    const video = event.target && event.target.closest ? event.target.closest('video.fb-post-media-el') : null;
+    if (!video || !video.paused || isAd(video)) return;
+    // The browser's own play/pause bar sits along the bottom edge: a tap there
+    // is the player's, not ours, so pausing from it keeps working
+    const box = video.getBoundingClientRect();
+    if (event.clientY > box.bottom - 48) return;
+    video.play().catch(() => {});
+  }, true);
 
   // A clip started while it is off screen stops at once — an ad that ends after
   // the member scrolled away must not leave it playing unseen

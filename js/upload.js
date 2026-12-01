@@ -30,7 +30,14 @@ function uploadRequest({ url, method, headers, body, onProgress }) {
         if (e.lengthComputable && e.total) onProgress(e.loaded / e.total);
       };
     }
-    xhr.onload = () => resolve({ ok: xhr.status >= 200 && xhr.status < 300, status: xhr.status, text: xhr.responseText });
+    xhr.onload = () => resolve({
+      ok: xhr.status >= 200 && xhr.status < 300,
+      status: xhr.status,
+      text: xhr.responseText,
+      // Drive reports how much it holds in a Range header, which a plain
+      // response object would drop
+      headers: xhr.getAllResponseHeaders()
+    });
     xhr.onerror = () => reject(new Error('The upload connection dropped'));
     xhr.onabort = () => reject(new Error('Upload cancelled'));
     xhr.send(body);

@@ -42,7 +42,9 @@ export default async function handler(req, res) {
     if (value) res.setHeader(name, value);
   });
   res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  // A Drive file never changes, so a clip a member has already watched replays
+  // from the phone's own cache instead of coming down through here again
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   if (req.method === 'HEAD' || !upstream.body) {
     res.end();
     return;

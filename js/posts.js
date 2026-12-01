@@ -753,7 +753,7 @@ Posts.composer = function (root, opts) {
       return;
     }
     const url = URL.createObjectURL(file);
-    const isVideo = String(file.type || '').startsWith('video/');
+    const isVideo = fbFileIsVideo(file);
     preview.hidden = false;
     preview.innerHTML = `${isVideo
       ? `<video class="fb-composer-media" src="${url}" muted playsinline controls></video>`
@@ -773,7 +773,7 @@ Posts.composer = function (root, opts) {
       const picked = input.files && input.files[0];
       input.value = '';
       if (!picked) return;
-      const isVideo = String(picked.type || '').startsWith('video/');
+      const isVideo = fbFileIsVideo(picked);
       if (isVideo && picked.size > POST_VIDEO_MAX) return showToast('Videos must be 100 MB or smaller', 'error', 5000);
       if (!isVideo && picked.size > POST_IMAGE_MAX) return showToast('Photos must be 20 MB or smaller', 'error', 5000);
       file = picked;
@@ -800,7 +800,7 @@ Posts.composer = function (root, opts) {
       let mediaUrl = '';
       let mediaType = '';
       if (file) {
-        const isVideo = String(file.type || '').startsWith('video/');
+        const isVideo = fbFileIsVideo(file);
         upload = beginUpload(isVideo ? 'video' : 'photo');
         // Taken while the clip travels, so the card for the new post has its
         // picture the moment the feed reloads
@@ -1701,20 +1701,32 @@ Posts.mount = function (listEl, opts) {
   // A phone cannot offer its gallery, its camera and its camcorder in one file
   // dialog, so the add button asks which one to open first. A computer keeps
   // the single file dialog it always had.
-  function pickReactionFile() {
+  // Admins can turn video reactions off: the picker then offers photos only
+  function videoReactionsOn() {
+    if (!sb) return Promise.resolve(true);
+    return sb.from('app_settings').select('value').eq('key', 'video_reactions').maybeSingle()
+      .then(({ data }) => !(data && data.value === 'false'))
+      .catch(() => true);
+  }
+
+  // Kept from the picker so a video that slips past it is still refused
+  let rxVideoAllowed = true;
+
+  async function pickReactionFile() {
+    rxVideoAllowed = await videoReactionsOn();
     // A phone is not always a coarse pointer (a stylus, or a browser reporting
     // a mouse): a touch screen on a small window gets the chooser too, so the
     // add button always answers a thumb
     const touch = window.matchMedia('(pointer: coarse)').matches
       || ((navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 900);
-    if (!touch) return pickFileFrom('image/*,video/*');
+    if (!touch) return pickFileFrom(rxVideoAllowed ? 'image/*,video/*' : 'image/*');
     return new Promise(resolve => {
       const sheet = document.createElement('div');
       sheet.className = 'fb-rx-source';
       sheet.innerHTML = `<div class="fb-rx-source-panel" role="dialog" aria-label="Add a reaction">
-        <button class="fb-rx-source-btn" type="button" data-source="library"><span aria-hidden="true">🖼️</span><span>Photo or video</span></button>
-        <button class="fb-rx-source-btn" type="button" data-source="camera"><span aria-hidden="true">📷</span><span>Camera — photo or video</span></button>
-        <button class="fb-rx-source-btn" type="button" data-source="record"><span aria-hidden="true">🎥</span><span>Record a video</span></button>
+        <button class="fb-rx-source-btn" type="button" data-source="library"><span aria-hidden="true">🖼️</span><span>${rxVideoAllowed ? 'Photo or video' : 'Photo'}</span></button>
+        <button class="fb-rx-source-btn" type="button" data-source="camera"><span aria-hidden="true">📷</span><span>${rxVideoAllowed ? 'Camera — photo or video' : 'Camera'}</span></button>
+        ${rxVideoAllowed ? '<button class="fb-rx-source-btn" type="button" data-source="record"><span aria-hidden="true">🎥</span><span>Record a video</span></button>' : ''}
         <button class="fb-rx-source-btn fb-rx-source-cancel" type="button" data-source="cancel">Cancel</button>
       </div>`;
       const close = file => {
@@ -1732,9 +1744,10 @@ Posts.mount = function (listEl, opts) {
         // Asked for inside the tap, so the phone opens the dialog itself. The
         // camera is asked for photos and videos, so it opens with its video
         // mode to hand as well as its shutter
-        const file = source === 'library' ? await pickFileFrom('image/*,video/*')
+        const accept = rxVideoAllowed ? 'image/*,video/*' : 'image/*';
+        const file = source === 'library' ? await pickFileFrom(accept)
           : source === 'record' ? await pickFileFrom('video/*', 'environment')
-            : await pickFileFrom('image/*,video/*', 'environment');
+            : await pickFileFrom(accept, 'environment');
         close(file);
       });
       document.body.appendChild(sheet);
@@ -1783,6 +1796,9 @@ Posts.mount = function (listEl, opts) {
     if (!sb || !viewer.id) return showToast('Sign in to save your own reaction', 'error');
     const type = String(file.type || '');
     const video = type.startsWith('video/');
+    if (video && !rxVideoAllowed) {
+      return showToast('Video reactions are turned off by an admin', 'error', 6000);
+    }
     if (!video && !type.startsWith('image/')) {
       return showToast('Choose a photo or a video of 5 seconds or less', 'error');
     }

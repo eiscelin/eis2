@@ -15,15 +15,17 @@ every push to `main`, and fails the build when a rule breaks.
 
 ## The rules
 
-1. **`device-profile.js` and `video-visibility.js` stay loaded.** The first marks
-   a weak device (few cores, little memory, slow or data-saving connection) with
-   `.fb-lite`; the second stops a clip the member cannot see.
-2. **Every backdrop blur uses `var(--fb-glass-blur)`.** The lite override sets
-   that token to `none`, so a hard-coded blur would keep costing a weak GPU
-   frames that the rest of the app gave up.
-3. **Feed videos do not autoplay or buffer ahead.** A post clip is
-   `preload="none"` and waits for the member; list screens preload metadata at
-   most.
+1. **The app never reads the device.** Nothing branches on `deviceMemory`,
+   `hardwareConcurrency` or the connection: a cheap Android gets the same markup,
+   CSS and bytes as a flagship, and the fast path is the only path.
+   `video-visibility.js` stays loaded — it stops a clip the member cannot see.
+2. **No live backdrop blur, on any device.** `--fb-glass-blur`, `--fb-blur-chip`
+   and `--fb-blur-pill` are `none`, so no GPU is asked to re-blur a pane while
+   the feed scrolls or a video plays.
+3. **Feed videos do not autoplay.** A post clip is `preload="none"` in the markup
+   and waits for the member; list screens preload metadata at most. The head of a
+   posted clip is warmed one screen before it is reached (`video-visibility.js`),
+   so the tap starts playing at once without buffering a whole feed.
 4. **One reaction clip decodes at a time.** A second reaction turns instead of
    playing, so scrolling a busy post does not spawn parallel decoders.
 5. **Cards drop their frosted blur while a video plays** (`.fb-card-live`), so

@@ -139,9 +139,9 @@ Pages.userProfile = async function (el, username) {
       <div class="fb-cover${cover ? ' fb-cover--media' : ' fb-cover--default'}" id="upCover">
         ${cover
           ? coverIsVideo
-            ? `<video class="fb-cover-media" src="${fbEscape(fbVideoUrl(cover, 1280))}"${coverPoster ? ` poster="${fbEscape(coverPoster)}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
-            : `<img class="fb-cover-media" src="${fbEscape(fbImageUrl(cover, 1200))}" alt="" decoding="async">`
-          : `<img class="fb-cover-media" src="${FB_DEFAULT_COVER}" alt="">`}
+            ? `<video class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbVideoUrl(cover, 1280))}"${coverPoster ? ` poster="${fbEscape(coverPoster)}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
+            : `<img class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbImageUrl(cover, 1200))}" alt="" decoding="async">`
+          : ''}
         ${coverIsVideo
           ? '<button class="fb-cover-expand" id="upExpand" type="button" aria-label="Play the whole video with sound" title="Play the whole video with sound">⤢</button>'
           : ''}

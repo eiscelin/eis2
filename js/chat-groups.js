@@ -306,7 +306,7 @@ window.GroupChat = (function () {
   function kindOf(file) {
     const type = String((file && file.type) || '');
     if (type.indexOf('image/') === 0) return 'image';
-    if (type.indexOf('video/') === 0) return 'video';
+    if (fbFileIsVideo(file)) return 'video';
     return 'file';
   }
 

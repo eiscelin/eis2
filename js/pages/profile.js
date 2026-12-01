@@ -100,9 +100,9 @@ Pages.profileTab = function(main, user) {
       <div class="fb-cover${coverUrl ? ' fb-cover--media' : ' fb-cover--default'}" id="pfCover">
         ${coverUrl
           ? isVideo(coverUrl)
-            ? `<video class="fb-cover-media" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
-            : `<img class="fb-cover-media" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="" decoding="async">`
-          : `<img class="fb-cover-media" src="${FB_DEFAULT_COVER}" alt="" decoding="async">`}
+            ? `<video class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
+            : `<img class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="" decoding="async">`
+          : ''}
         ${coverUrl && isVideo(coverUrl)
           ? `<button class="fb-cover-expand" id="pfCoverExpand" type="button" aria-label="Play the whole video with sound" title="Play the whole video with sound">⤢</button>`
           : ''}
@@ -256,12 +256,14 @@ Pages.profileTab = function(main, user) {
   // may be a video: with either setting off that feature leaves the profile
   const overlayBtn = main.querySelector('#pfOverlay');
   let coverVideoOn = true;
+  let avatarVideoOn = true;
   if (sb) {
-    sb.from('app_settings').select('key, value').in('key', ['overlay_button', 'cover_video'])
+    sb.from('app_settings').select('key, value').in('key', ['overlay_button', 'cover_video', 'video_profile'])
       .then(({ data }) => {
         (data || []).forEach(row => {
           if (row.key === 'overlay_button' && row.value === 'false') overlayBtn.style.display = 'none';
           if (row.key === 'cover_video' && row.value === 'false') coverVideoOn = false;
+          if (row.key === 'video_profile' && row.value === 'false') avatarVideoOn = false;
         });
       })
       .catch(() => {});
@@ -314,14 +316,11 @@ Pages.profileTab = function(main, user) {
     cover.classList.toggle('fb-cover--default', !coverUrl);
     cover.querySelector('.fb-cover-media')?.remove();
     cover.querySelector('#pfCoverExpand')?.remove();
-    if (!coverUrl) {
-      cover.insertAdjacentHTML('afterbegin', `<img class="fb-cover-media" src="${FB_DEFAULT_COVER}" alt="">`);
-      return;
-    }
+    if (!coverUrl) return;
     const isVid = video === undefined ? isVideo(coverUrl) : video;
     cover.insertAdjacentHTML('afterbegin', isVid
-      ? `<video class="fb-cover-media" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
-      : `<img class="fb-cover-media" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="">`);
+      ? `<video class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbVideoUrl(coverUrl, 1280))}"${fbVideoPoster(coverUrl, 1200) ? ` poster="${fbEscape(fbVideoPoster(coverUrl, 1200))}"` : ''} autoplay muted loop playsinline preload="metadata"></video>`
+      : `<img class="fb-cover-media" onerror="fbCoverFallback(this)" src="${fbEscape(fbImageUrl(coverUrl, 1200))}" alt="">`);
     if (isVid) {
       cover.insertAdjacentHTML('beforeend',
         '<button class="fb-cover-expand" id="pfCoverExpand" type="button" aria-label="Play the whole video with sound" title="Play the whole video with sound">⤢</button>');
@@ -405,7 +404,7 @@ Pages.profileTab = function(main, user) {
 
   // Drag the photo or video to choose what shows and zoom to resize it
   async function openCoverEditor(file) {
-    const video = file.type.startsWith('video/');
+    const video = fbFileIsVideo(file);
     let blob = file;
     if (!video) {
       try { blob = await shrinkImage(file, 2400); } catch { /* formats the browser cannot decode (HEIC) go up as they are */ }
@@ -620,7 +619,7 @@ Pages.profileTab = function(main, user) {
       if (!identity) return;
     }
     const label = kind === 'avatar' ? 'profile picture' : 'cover';
-    const video = String(file.type || '').startsWith('video/');
+    const video = fbFileIsVideo(file);
     const previous = kind === 'avatar' ? avatarUrl : coverUrl;
     const preview = URL.createObjectURL(file);
 
@@ -731,8 +730,9 @@ Pages.profileTab = function(main, user) {
     const file = avatarFile.files[0];
     avatarFile.value = '';
     if (!file) return;
-    // A profile video runs 5 seconds at most
-    if (String(file.type || '').startsWith('video/')) {
+    // A profile video runs 5 seconds at most, and an admin can turn it off
+    if (fbFileIsVideo(file)) {
+      if (!avatarVideoOn) return showToast('Video profile pictures are turned off by an admin', 'error', 6000);
       try {
         const seconds = await coverVideoSeconds(file);
         if (isFinite(seconds) && seconds > 5.5) return showToast('A profile video can be 5 seconds at most', 'error', 6000);
@@ -747,7 +747,7 @@ Pages.profileTab = function(main, user) {
     coverFile.value = '';
     if (!file) return;
     // A cover video runs 30 seconds at most, and an admin can turn it off
-    if (String(file.type || '').startsWith('video/')) {
+    if (fbFileIsVideo(file)) {
       if (!coverVideoOn) return showToast('Cover videos are turned off by an admin', 'error', 6000);
       try {
         const seconds = await coverVideoSeconds(file);
