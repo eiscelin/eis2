@@ -266,6 +266,28 @@ window.Ads = (function () {
     }
   }
 
+  // A clip the browser started silently keeps asking for its sound while it is
+  // on screen, so the sound comes up by itself the moment a sounding start is
+  // allowed — no tap on the ad, no prompt
+  let soundPoll = 0;
+  let soundRetried = false;         // the sound was already asked for again once
+  function pollForSound() {
+    if (soundPoll || soundRetried) return;
+    soundPoll = setInterval(() => {
+      wantSound.forEach(el => { if (!el.isConnected) wantSound.delete(el); });
+      if (!wantSound.size) {
+        clearInterval(soundPoll);
+        soundPoll = 0;
+        return;
+      }
+      if (!navigator.userActivation || !navigator.userActivation.hasBeenActive) return;
+      clearInterval(soundPoll);
+      soundPoll = 0;
+      soundRetried = true;
+      [...wantSound].forEach(retrySound);
+    }, 500);
+  }
+
   // A clip is always asked for its sound first; a browser that refuses keeps it
   // running silently instead of freezing it, and the clip waits for the
   // visitor's first touch, which gives it the sound
@@ -284,6 +306,7 @@ window.Ads = (function () {
       el.muted = true;
       wantSound.add(el);
       listenForSound();
+      pollForSound();
       // A play cut short because the address changed is not a failure
       el.play().catch(err => {
         if (o && o.onFail && !(err && err.name === 'AbortError')) o.onFail();
