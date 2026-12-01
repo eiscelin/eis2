@@ -611,7 +611,7 @@ var Pages = window.Pages || {};
     return `<article class="admin-ad" data-ad-id="${fbEscape(ad.id)}">
       <div class="admin-ad-media">
         ${isVideo
-          ? `<video src="${fbEscape(ad.media_url)}" controls muted playsinline preload="metadata"></video>`
+          ? `<video src="${fbEscape(fbVideoUrl(ad.media_url, 1280))}" controls muted playsinline preload="metadata"></video>`
           : `<img src="${fbEscape(ad.media_url)}" alt="${fbEscape(ad.title || 'Ad')}">`}
       </div>
       <div class="admin-ad-body">

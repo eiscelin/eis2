@@ -79,7 +79,7 @@ Pages.myAdsTab = function (main, user) {
       return `<article class="my-ad">
         <div class="my-ad-media">
           ${isVideo
-            ? `<video src="${fbEscape(ad.media_url)}" muted playsinline preload="metadata"></video>`
+            ? `<video src="${fbEscape(fbVideoUrl(ad.media_url, 1280))}" muted playsinline preload="metadata"></video>`
             : `<img src="${fbEscape(ad.media_url)}" alt="${fbEscape(ad.title || 'Ad')}" loading="lazy">`}
         </div>
         <div class="my-ad-body">

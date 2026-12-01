@@ -1,8 +1,10 @@
-// Streams a video stored in the connected Google Drive back to the browser.
-// Drive's own download links refuse playback, so the bytes pass through here
-// with the browser's Range requests intact and the file can be played at once.
-import { accessToken } from '../../../lib/drive.js';
-
+// Hands the browser Google's own copy of a stored clip instead of streaming it.
+//
+// Every stored file is shared with anyone who has the link, so Drive serves it
+// straight to the player, Range requests and all. The bytes used to pass through
+// this function, and a byte served by a function is Fast Origin Transfer — the
+// one thing that runs up the Vercel bill. The answer here is now a redirect of a
+// few hundred bytes, so a play of a clip costs the deployment nothing.
 export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.status(405).json({ error: 'Method not allowed' });
@@ -13,48 +15,10 @@ export default async function handler(req, res) {
     res.status(400).json({ error: 'Unknown file' });
     return;
   }
-  let token = null;
-  try {
-    token = await accessToken();
-  } catch {
-    token = null;
-  }
-  if (!token) {
-    res.status(404).json({ error: 'Google Drive is not connected' });
-    return;
-  }
-
-  const headers = { Authorization: 'Bearer ' + token };
-  if (req.headers.range) headers.Range = req.headers.range;
-  const upstream = await fetch(
-    'https://www.googleapis.com/drive/v3/files/' + id + '?alt=media',
-    { headers }
+  // A Drive file never changes, so the browser may keep this hop for a day
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.redirect(
+    302,
+    'https://drive.usercontent.google.com/download?id=' + id + '&export=download&confirm=t'
   );
-  if (!upstream.ok) {
-    res.status(upstream.status === 404 ? 404 : 502).json({ error: 'Google Drive could not serve the video' });
-    return;
-  }
-
-  res.status(upstream.status);
-  res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
-  ['content-length', 'content-range'].forEach(name => {
-    const value = upstream.headers.get(name);
-    if (value) res.setHeader(name, value);
-  });
-  res.setHeader('Accept-Ranges', 'bytes');
-  // A Drive file never changes, so a clip a member has already watched replays
-  // from the phone's own cache instead of coming down through here again
-  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-  if (req.method === 'HEAD' || !upstream.body) {
-    res.end();
-    return;
-  }
-
-  const reader = upstream.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    res.write(Buffer.from(value));
-  }
-  res.end();
 }

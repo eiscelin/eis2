@@ -7,7 +7,6 @@ import gzip
 import mimetypes
 import email.utils
 import re
-import shutil
 import threading
 import time
 import urllib.request
@@ -777,12 +776,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             content_type = upstream.headers.get('Content-Type') or 'application/json'
             if 'json' in content_type:
                 payload = upstream.read()
-                # A stored clip is served by the live site, so the preview plays
-                # it from there instead of looking for a local copy
-                payload = payload.replace(
-                    b'"/api/drive/media/',
-                    ('"' + DRIVE_UPSTREAM + '/api/drive/media/').encode()
-                )
+                # A stored clip keeps its own address: this server hands the
+                # player to Google itself, so no clip is ever fetched from the
+                # live deployment (a byte served there is Fast Origin Transfer)
                 self.send_response(status)
                 self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(payload)))
@@ -826,84 +822,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         return self.send_json(200, {'ok': True})
 
     def serve_drive_media(self, file_id):
-        """Stream a stored video back, passing the browser's Range requests along."""
-        try:
-            token = drive_access_token()
-        except Exception:
-            token = None
-        # A clip is shared anyone-with-the-link, so Drive's own download can serve
-        # it when the app has no connection of its own (the preview) — the
-        # connected account's copy is still tried first when there is one
-        if not token:
-            return self.serve_public_drive_media(file_id)
-        for attempt in (0, 1):
-            headers = {'Authorization': 'Bearer ' + token}
-            if self.headers.get('Range'):
-                headers['Range'] = self.headers.get('Range')
-            request = urllib.request.Request(
-                'https://www.googleapis.com/drive/v3/files/%s?alt=media' % file_id,
-                headers=headers
-            )
-            try:
-                upstream = urllib.request.urlopen(request, timeout=60)
-                break
-            except urllib.error.HTTPError as e:
-                # A reused token can be revoked early: fetch a new one and retry once
-                if e.code == 401 and not attempt:
-                    try:
-                        token = drive_access_token(force=True)
-                    except Exception:
-                        token = None
-                    if token:
-                        continue
-                return self.send_error(e.code if e.code in (401, 403, 404) else 502)
-            except Exception:
-                return self.send_error(502)
-        self.stream_drive_media(upstream)
+        """Send the browser to Google's own copy of a stored clip.
 
-    def serve_public_drive_media(self, file_id):
-        """Drive's own download for a file shared with anyone who has the link.
-
-        Every file the app stores is shared that way, so a clip still plays when
-        the app has no connected account of its own — the preview keeps its own
-        callback and has none. Range requests pass straight through, so a phone
-        starts the clip at once instead of waiting for the whole file.
+        Every file the app stores is shared with anyone who has the link, so
+        Drive hands the player the clip itself, Range requests and all. Nothing
+        is streamed from here: the answer is a redirect of a few hundred bytes.
         """
-        headers = {}
-        if self.headers.get('Range'):
-            headers['Range'] = self.headers.get('Range')
-        request = urllib.request.Request(
-            'https://drive.usercontent.google.com/download?id=%s&export=download'
-            % urllib.parse.quote(file_id),
-            headers=headers
-        )
-        try:
-            upstream = urllib.request.urlopen(request, timeout=60)
-        except urllib.error.HTTPError as e:
-            return self.send_error(e.code if e.code in (403, 404) else 502)
-        except Exception:
-            return self.send_error(502)
-        self.stream_drive_media(upstream)
-
-    def stream_drive_media(self, upstream):
-        with upstream:
-            self.send_response(upstream.status)
-            self.send_header('Content-Type', upstream.headers.get('Content-Type') or 'application/octet-stream')
-            for name in ('Content-Length', 'Content-Range'):
-                value = upstream.headers.get(name)
-                if value:
-                    self.send_header(name, value)
-            self.send_header('Accept-Ranges', 'bytes')
-            # A Drive file never changes, so a clip a member has already watched
-            # replays from the phone's own cache instead of coming down again
-            self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
-            self.end_headers()
-            if self.command == 'HEAD':
-                return
-            try:
-                shutil.copyfileobj(upstream, self.wfile)
-            except (BrokenPipeError, ConnectionResetError):
-                pass
+        target = ('https://drive.usercontent.google.com/download?id=%s'
+                  '&export=download&confirm=t' % urllib.parse.quote(file_id))
+        self.send_response(302)
+        self.send_header('Location', target)
+        # A Drive file never changes, so the browser may keep this hop for a day
+        self.send_header('Cache-Control', 'public, max-age=86400')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
 
     def serve_config(self, head=False):
         config = {
@@ -1028,8 +960,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_config(head=True)
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
-            if drive_upstream():
-                return self.proxy_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static(head=True)
 
@@ -1053,8 +983,6 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.serve_drive_redirect_check()
         media = DRIVE_MEDIA_PATH.match(path)
         if media:
-            if drive_upstream():
-                return self.proxy_drive()
             return self.serve_drive_media(media.group(1))
         return self.serve_static()
 
