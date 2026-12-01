@@ -3253,6 +3253,15 @@ label {
 }
 .admin-ad-schedule input[type="number"] { width: 4.5rem; }
 .admin-ad-schedule .admin-tool { cursor: pointer; }
+/* The admin's switch that shows a submitted ad's image or video on profile covers */
+.admin-ad-cover {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 0.55rem 0.65rem; border-radius: 10px;
+  border: 1px solid var(--fb-line); background: rgba(0, 0, 0, 0.18);
+}
+.admin-ad-cover.on { border-color: rgba(22, 163, 74, 0.55); }
+.admin-ad-cover-name { font-size: 0.8rem; font-weight: 700; }
+.admin-ad-cover-desc { margin-top: 0.1rem; font-size: 0.72rem; color: var(--fb-muted); }
 
 /* The ad covers the member's paused video and keeps the player's shape */
 .fb-post-media { position: relative; }

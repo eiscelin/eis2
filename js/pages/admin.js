@@ -548,6 +548,17 @@ var Pages = window.Pages || {};
     return String(ad.media_type || '').indexOf('cover') === 0;
   }
 
+  // The target badge a cover ad carries once the admin switches its placement
+  function coverTargetLabel(ad, onCover) {
+    if (ad.target_user_id != null) {
+      const member = state.users.find(u => String(u.id) === String(ad.target_user_id));
+      const name = member ? nameOf(member) : 'One member';
+      return onCover ? `${name} · profile cover` : `${name} · all their videos`;
+    }
+    if (!onCover && ad.target_post_id != null) return ad.target_label || 'One specific video';
+    return onCover ? 'All profile covers' : 'All member videos';
+  }
+
   function adPlacementLabel(ad) {
     return isCoverAd(ad) ? '🖼️ Profile cover' : '🎬 Inside videos';
   }
@@ -583,6 +594,7 @@ var Pages = window.Pages || {};
 
   function adCard(ad) {
     const isVideo = /video$/.test(String(ad.media_type || ''));
+    const onCover = isCoverAd(ad);
     const submitter = ad.created_by ? state.users.find(u => String(u.id) === String(ad.created_by)) : null;
     const acts = [];
     if (ad.status !== 'approved') {
@@ -610,6 +622,15 @@ var Pages = window.Pages || {};
           <span class="admin-badge admin-badge-target">🔁 ${fbEscape(playLabel(ad))}</span>
           ${ad.created_by ? `<span class="admin-badge admin-badge-target">👤 ${fbEscape(submitter ? nameOf(submitter) : 'Member')}</span>` : ''}
           <span class="admin-handle">${isVideo ? 'Video ad' : 'Image ad'} · ${fbEscape(fmtWhen(ad.created_at))}</span>
+        </div>
+        <div class="admin-ad-cover${onCover ? ' on' : ''}">
+          <div>
+            <div class="admin-ad-cover-name">Show on profile covers</div>
+            <div class="admin-ad-cover-desc">${onCover
+              ? `On — this ${isVideo ? 'video' : 'image'} shows on ${ad.target_user_id != null ? "the member's profile cover" : 'every profile cover'}.`
+              : `Off — it plays inside member videos. Turn on to show this ${isVideo ? 'video' : 'image'} on profile covers.`}</div>
+          </div>
+          <button class="admin-switch${onCover ? ' on' : ''}" type="button" role="switch" aria-checked="${onCover}" data-ad-cover="${fbEscape(ad.id)}" aria-label="Show this ad on profile covers"><i></i></button>
         </div>
         <div class="admin-ad-schedule">
           <label>Plays ${playsOptions(ad.play_limit, `data-ad-plays="${fbEscape(ad.id)}"`)}</label>
@@ -865,13 +886,16 @@ var Pages = window.Pages || {};
     body.querySelectorAll('[data-ad-review]').forEach(btn => {
       btn.addEventListener('click', async () => {
         const approve = btn.dataset.adReview === 'approve';
+        const ad = state.ads.find(a => String(a.id) === String(btn.dataset.ad));
         btn.disabled = true;
         try {
           const { error } = await sb.rpc('admin_review_ad', {
             p_admin_id: me.id, p_ad_id: Number(btn.dataset.ad), p_approve: approve
           });
           if (error) throw error;
-          showToast(approve ? 'Ad approved — it now plays in member videos' : 'Ad rejected', 'success');
+          showToast(approve
+            ? (ad && isCoverAd(ad) ? 'Ad approved — it now shows on profile covers' : 'Ad approved — it now plays in member videos')
+            : 'Ad rejected', 'success');
           if (window.Ads) window.Ads.refresh();
           await refresh();
         } catch (e) {
@@ -936,6 +960,34 @@ var Pages = window.Pages || {};
           const { error } = await sb.from('ads').update(patch).eq('id', id);
           if (error) throw error;
           showToast('Ad settings saved', 'success');
+          if (window.Ads) window.Ads.refresh();
+          await refresh();
+        } catch (e) {
+          btn.disabled = false;
+          toastError(e);
+        }
+      });
+    });
+
+    // Shows a submitted image or video on profile covers, or puts it back
+    // inside member videos, by changing where the ad is inserted
+    body.querySelectorAll('[data-ad-cover]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const ad = state.ads.find(a => String(a.id) === String(btn.dataset.adCover));
+        if (!ad) return;
+        const onCover = !isCoverAd(ad);
+        const isVideo = /video$/.test(String(ad.media_type || ''));
+        const patch = {
+          media_type: (onCover ? 'cover_' : '') + (isVideo ? 'video' : 'image'),
+          target_label: coverTargetLabel(ad, onCover)
+        };
+        // A cover ad plays on a member's whole cover, never one video
+        if (onCover && ad.target_post_id != null) patch.target_post_id = null;
+        btn.disabled = true;
+        try {
+          const { error } = await sb.from('ads').update(patch).eq('id', ad.id);
+          if (error) throw error;
+          showToast(onCover ? 'This ad will show on profile covers' : 'This ad will play inside member videos', 'success');
           if (window.Ads) window.Ads.refresh();
           await refresh();
         } catch (e) {
