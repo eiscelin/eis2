@@ -6,6 +6,7 @@ import datetime
 import gzip
 import mimetypes
 import email.utils
+import shutil
 import re
 import threading
 import time
