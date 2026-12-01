@@ -166,11 +166,73 @@ async function driveError(res) {
   return (data.error && data.error.message) || 'Google Drive upload failed';
 }
 
+// Anyone with the link can open it, so a post keeps showing its media
+async function shareWithToken(token, fileId) {
+  try {
+    await fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '/permissions', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'reader', type: 'anyone' })
+    });
+  } catch {
+    /* the file still uploads; only the public link is missing */
+  }
+}
+
+// Shares a file the browser uploaded itself, before the app shows it
+export async function shareFile(fileId) {
+  const token = await accessToken();
+  if (!token) return;
+  await shareWithToken(token, fileId);
+}
+
 // Opens a resumable upload session with Drive and answers its address. The
-// browser is handed that address, so a 99 MB video goes straight to Google:
+// browser is handed that address, so a 99 MB video can go straight to Google:
 // a serverless function's small request limit never applies, and the bytes
-// cross the network once instead of twice.
-export async function createUploadSession(contentType, filename, size) {
+// cross the network once instead of twice. When the browser cannot reach Drive
+// itself, the app carries the chunks into this same session.
+export async function createUploadSession(contentType, filename, size, origin) {
+  const token = await accessToken();
+  if (!token) throw new Error('Google Drive is not connected');
+  const headers = {
+    Authorization: 'Bearer ' + token,
+    'Content-Type': 'application/json; charset=UTF-8',
+    'X-Upload-Content-Type': contentType,
+    'X-Upload-Content-Length': String(size)
+  };
+  // Drive ties the session to the origin that opened it, and answers the
+  // browser's own PUT with that origin only — without it the upload is refused
+  if (origin) headers.Origin = origin;
+  const start = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: safeFilename(filename, contentType), mimeType: contentType })
+    }
+  );
+  if (!start.ok) throw new Error(await driveError(start));
+  const uploadUrl = start.headers.get('location');
+  if (!uploadUrl) throw new Error('Google Drive did not accept the upload');
+  return uploadUrl;
+}
+
+// Resumable upload into the connected Drive, then share it by link.
+export async function uploadToDrive(buffer, contentType, filename) {
+  const token = await accessToken();
+  if (!token) throw new Error('Google Drive is not connected');
+  const uploadUrl = await createUploadSession(contentType, filename, buffer.length);
+  const put = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': contentType },
+    body: buffer
+  });
+  if (!put.ok) throw new Error(await driveError(put));
+  const file = await put.json().catch(() => ({}));
+  if (!file.id) throw new Error('Google Drive did not return the file');
+  await shareWithToken(token, file.id);
+  return drivePublicUrl(file.id, contentType);
+}
   const token = await accessToken();
   if (!token) throw new Error('Google Drive is not connected');
   const headers = {
@@ -235,14 +297,6 @@ export async function cancelSession(session) {
 export async function publishUpload(fileId, contentType) {
   const token = await accessToken();
   if (!token) throw new Error('Google Drive is not connected');
-  try {
-    await fetch('https://www.googleapis.com/drive/v3/files/' + fileId + '/permissions', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ role: 'reader', type: 'anyone' })
-    });
-  } catch {
-    /* the file still uploads; only the public link is missing */
-  }
+  await shareWithToken(token, fileId);
   return drivePublicUrl(fileId, contentType);
 }

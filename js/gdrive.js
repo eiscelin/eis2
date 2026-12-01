@@ -2,14 +2,73 @@
 // browser only hands the file to the server. Returns '' when Google Drive is
 // not connected, so the caller can say so.
 //
-// A phone video can be 99 MB. One request would make the member wait for the
-// whole file to reach the server before it even starts on Drive; instead the
-// file goes up in chunks with three in flight, so the slow mobile uplink is
-// never idle while the last chunk is handed over, and a connection that drops
-// carries on from the chunk Drive really has instead of sending 99 MB again.
+// A phone video can be 99 MB, and it goes up the fastest way the browser
+// allows: the bytes are offered straight to the member's Drive, so they cross
+// the network once. A hosted serverless function refuses a request body over
+// 4.5 MB, so anything over GDRIVE_DIRECT_MAX only asks the app to open the
+// session and to share the finished file. When the browser cannot reach Drive
+// itself, the same file goes up through the app in 4 MB chunks with three in
+// flight, so the slow mobile uplink is never idle while the last chunk is
+// handed over, and a dropped connection carries on from the chunk Drive really
+// has instead of sending 99 MB again.
 const UPLOAD_CHUNK = 4 * 1024 * 1024; // a multiple of 256 KB, so Drive takes it whole
 const UPLOAD_PARALLEL = 3;
 const UPLOAD_TRIES = 3;
+const GDRIVE_DIRECT_MAX = 4 * 1024 * 1024;
+
+// The bytes of a big file go to Drive itself, which answers with the new file
+function drivePut(uploadUrl, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl);
+    xhr.setRequestHeader('Content-Type', blob.type || 'application/octet-stream');
+    if (onProgress && xhr.upload) {
+      xhr.upload.onprogress = e => {
+        if (e.lengthComputable && e.total) onProgress(e.loaded / e.total);
+      };
+    }
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch { data = {}; }
+      if (xhr.status < 200 || xhr.status >= 300) return reject(new Error('Google Drive upload failed'));
+      resolve(data);
+    };
+    xhr.onerror = () => reject(new Error('The upload connection dropped'));
+    xhr.onabort = () => reject(new Error('Upload cancelled'));
+    xhr.send(blob);
+  });
+}
+
+// Returns null when this deployment has no session endpoint, so the caller can
+// send the file through the app instead.
+async function gdriveDirectUpload(blob, onProgress) {
+  const type = blob.type || 'application/octet-stream';
+  const session = await uploadRequest({
+    url: '/api/drive/session',
+    headers: {
+      'Content-Type': type,
+      'X-File-Name': encodeURIComponent(uploadFileName(blob)),
+      'X-File-Size': String(blob.size)
+    }
+  });
+  if (session.status === 404) return null;
+  if (session.status === 501) return '';
+  let info = {};
+  try { info = JSON.parse(session.text || '{}'); } catch { info = {}; }
+  if (!session.ok || !info.uploadUrl) throw new Error(info.error || 'Google Drive upload failed');
+
+  const file = await drivePut(info.uploadUrl, blob, onProgress);
+  if (!file.id) throw new Error('Google Drive did not return the file');
+
+  const done = await uploadRequest({
+    url: '/api/drive/finish',
+    headers: { 'Content-Type': type, 'X-File-Id': file.id }
+  });
+  let saved = {};
+  try { saved = JSON.parse(done.text || '{}'); } catch { saved = {}; }
+  if (done.ok && saved.url) return saved.url;
+  return (type.startsWith('video/') ? '/api/drive/media/' : 'https://lh3.googleusercontent.com/d/') + file.id;
+}
 
 function uploadReply(res) {
   let data = {};
@@ -108,7 +167,10 @@ async function driveSessionUpload(blob, uploadUrl, onProgress) {
   }
 }
 
-async function gdriveUpload(blob, onProgress) {
+// The same file through the app: 4 MB chunks with three in flight, so a slow
+// mobile uplink never waits on the server, and Drive's own answer says where a
+// dropped connection resumes.
+async function gdriveProxiedUpload(blob, onProgress) {
   const total = blob.size;
   const start = await uploadCall('/api/drive/upload/start', {
     'Content-Type': blob.type || (fbFileIsVideo(blob) ? 'video/mp4' : 'image/jpeg'),
@@ -150,4 +212,20 @@ async function gdriveUpload(blob, onProgress) {
     uploadCall('/api/drive/upload/abort?id=' + encodeURIComponent(id), {}).catch(() => {});
     throw err;
   }
+}
+
+// A file goes up the fastest way the browser allows: straight into the
+// member's Drive when the browser can reach it, through the app's chunks when
+// it cannot.
+async function gdriveUpload(blob, onProgress) {
+  if (blob.size > GDRIVE_DIRECT_MAX) {
+    let direct = null;
+    try {
+      direct = await gdriveDirectUpload(blob, onProgress);
+    } catch (err) {
+      direct = null; // Drive refused the browser's own PUT: send it through the app
+    }
+    if (direct !== null) return direct;
+  }
+  return gdriveProxiedUpload(blob, onProgress);
 }

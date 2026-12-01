@@ -409,6 +409,60 @@ function postReactionPicker(media) {
   </div>`;
 }
 
+// Drive draws its own thumbnail only a while after a file lands, so a clip that
+// was just posted keeps the picture this browser took of its first frame: the
+// new card shows the video itself at once instead of a black box, and the Drive
+// thumbnail takes over on the next load
+const freshPosters = new Map();
+
+function rememberPoster(url, picture) {
+  if (!url || !picture) return;
+  freshPosters.set(url, picture);
+  if (freshPosters.size > 12) freshPosters.delete(freshPosters.keys().next().value);
+}
+
+// The first frame of a clip as a picture, taken from the file itself
+function captureFrame(file, width) {
+  return new Promise(resolve => {
+    const src = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    let done = false;
+    const finish = picture => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(src);
+      resolve(picture);
+    };
+    const timer = setTimeout(() => finish(''), 8000);
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.addEventListener('loadeddata', () => {
+      try {
+        video.currentTime = 0.1;
+      } catch (e) {
+        finish('');
+      }
+    });
+    video.addEventListener('seeked', () => {
+      try {
+        const canvas = document.createElement('canvas');
+        const w = video.videoWidth || 1280;
+        const h = video.videoHeight || 720;
+        canvas.width = Math.min(width || 720, w);
+        canvas.height = Math.max(1, Math.round(canvas.width * (h / w)));
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        finish(canvas.toDataURL('image/jpeg', 0.8));
+      } catch (e) {
+        finish('');
+      }
+    });
+    video.addEventListener('error', () => finish(''));
+    video.src = src;
+  });
+}
+
 function postMediaHtml(post) {
   if (!post.media_url) return '';
   if (post.media_type !== 'video') {
@@ -417,7 +471,7 @@ function postMediaHtml(post) {
   // A video card shows its first frame as a picture and downloads nothing until
   // the member presses play, so a phone scrolling past a feed of clips never
   // buffers them all at once
-  const poster = fbVideoPoster(post.media_url, 720);
+  const poster = freshPosters.get(post.media_url) || fbVideoPoster(post.media_url, 720);
   // Nothing to show up front: the phone reads the head of the clip and paints
   // its first frame instead, so the card is not a black box before it is played
   const src = fbVideoUrl(post.media_url, 960) + (poster ? '' : '#t=0.1');
@@ -748,9 +802,13 @@ Posts.composer = function (root, opts) {
       if (file) {
         const isVideo = fbFileIsVideo(file);
         upload = beginUpload(isVideo ? 'video' : 'photo');
+        // Taken while the clip travels, so the card for the new post has its
+        // picture the moment the feed reloads
+        const shot = isVideo ? captureFrame(file, 720) : Promise.resolve('');
         const payload = isVideo ? file : await shrinkImage(file, 1600).catch(() => file);
         mediaUrl = await uploadMedia(payload, fraction => upload.progress(fraction));
         if (!mediaUrl) throw new Error('image hosting is not connected');
+        rememberPoster(mediaUrl, await shot);
         mediaType = isVideo ? 'video' : 'image';
       }
       const { error } = await sb.from('posts').insert([{

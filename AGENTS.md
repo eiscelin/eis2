@@ -36,32 +36,36 @@ feed reports a computed `backdrop-filter` of `none`.
 
 ## Storage — Google Drive only
 Every photo, video and chat file is stored in the owner's connected Google Drive:
-`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which uploads it in
-4 MB chunks with three in flight (`/api/drive/upload/start`, `/chunk`, `/finish`).
-The server hands each chunk straight to Drive and answers only once Drive has
-committed it, so a 99 MB phone video costs a few MB of server memory and a dropped
-connection resumes from the last committed chunk instead of starting over. There is no Cloudinary or R2 path any more — no upload preset,
-no bucket keys, and `/config.js` exposes only the Supabase values. Drive must be
-connected in Admin > Storage, otherwise an upload fails with "Google Drive is not
-connected". Photos are shown through Drive's own thumbnail (`sz=w<width>`), and a
-clip plays from Google's own download address (`fbDriveVideoUrl`), so the app
-carries none of a video's bytes; `/api/drive/media/<id>` is the fallback that
-`js/video-visibility.js` switches to when a player refuses that address. Older
-posts still point at
+`js/upload.js` (`uploadMedia`) hands the file to `js/gdrive.js`, which offers it to
+Drive two ways and takes the first that answers.
+
+- **Straight into Drive.** A file over 4 MB asks the app to open a resumable
+  session (`POST /api/drive/session`) and then PUTs the bytes from the browser into
+  Google itself, so they cross the network once; `POST /api/drive/finish` shares
+  the finished file and answers where to show it. The session carries the
+  browser's own `Origin` (`drive_start_upload` in `server.py`,
+  `createUploadSession` in `api/_drive.js`), which is what makes Google accept
+  that PUT.
+- **Through the app, 4 MB chunks with three in flight.** When the browser cannot
+  reach Drive itself, the same file goes to `/api/drive/upload/start`, `/chunk`
+  and `/finish`. The server hands each chunk straight to Drive and answers only
+  once Drive has committed it, so a 99 MB phone video costs a few MB of server
+  memory and a dropped connection resumes from the last committed chunk instead of
+  starting over. On Vercel that path is one chunk in flight, since a serverless
+  function cannot take a 99 MB body and Drive takes the chunks in order; the
+  sandbox server keeps its own proxy protocol (`/start`, `/chunk`, `/finish`),
+  which the same client uses when `start` answers with an id instead of an
+  address.
+
+There is no Cloudinary or R2 path any more — no upload preset, no bucket keys, and
+`/config.js` exposes only the Supabase values. Drive must be connected in Admin >
+Storage, otherwise an upload fails with "Google Drive is not connected". Photos are
+shown through Drive's own thumbnail (`sz=w<width>`), and a clip plays from Google's
+own download address (`fbDriveVideoUrl`), so the app carries none of a video's
+bytes; `/api/drive/media/<id>` is the fallback that `js/video-visibility.js`
+switches to when a player refuses that address. Older posts still point at
 `res.cloudinary.com` URLs, and `fbImageUrl` / `fbVideoUrl` keep sizing those, but
 nothing new is ever uploaded there.
-
-On Vercel a serverless function cannot carry a 99 MB body, so
-`/api/drive/upload/start` (`api/drive/upload/start.js`) opens the resumable
-session and hands the browser Drive's upload address; `js/gdrive.js`
-(`driveSessionUpload`) then sends the file 4 MB at a time to
-`/api/drive/upload/chunk`, which passes each chunk on to that session, and
-calls `/api/drive/upload/finish` to share it. Google refuses an upload straight
-from the page (a browser PUT to its upload address fails at the network level),
-so the bytes must pass through the app; that path is one chunk in flight, since
-Drive takes them in order. The sandbox server keeps its own proxy protocol
-(`/start`, `/chunk`, `/finish`), which the same client uses when `start` answers
-with an id instead of an address.
 
 ### Preview uploads go to the live site
 The preview server has no Drive of its own — Google only accepts the callback of the
