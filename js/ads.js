@@ -178,6 +178,14 @@ window.Ads = (function () {
     return fbVideoUrl(ad.media_url, 1280);
   }
 
+  // A cover clip kept in Drive plays from the app's own route: some players
+  // refuse Google's download address, and the cover ad has no retry of its own,
+  // so the whole ad would vanish instead of playing
+  function coverVideoSrc(ad) {
+    const src = String(ad.media_url || '');
+    return /^\/api\/drive\/media\/[A-Za-z0-9_-]+$/.test(src) ? src : adVideoSrc(ad);
+  }
+
   function adPoster(ad) {
     return fbVideoPoster(ad.media_url, 960);
   }
@@ -668,7 +676,7 @@ window.Ads = (function () {
       adMedia.addEventListener('error', () => restore(true));
       const coverPoster = adPoster(ad);
       if (coverPoster) adMedia.setAttribute('poster', coverPoster);
-      adMedia.src = adVideoSrc(ad);
+      adMedia.src = coverVideoSrc(ad);
       const soundBtn = layer.querySelector('.fb-cover-ad-sound');
       // A browser that only allows a silent start plays the ad muted and offers
       // the Sound button, so one tap brings the sound up
