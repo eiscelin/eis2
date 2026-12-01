@@ -234,6 +234,7 @@ window.Ads = (function () {
 
   function releaseCoverWarm() {
     if (!coverWarm.el) return;
+    coverWarm.el.pause();
     coverWarm.el.removeAttribute('src');
     coverWarm = { adId: null, el: null };
   }
@@ -254,21 +255,27 @@ window.Ads = (function () {
     coverWarm = { adId: String(ad.id), el };
   }
 
-  // A fresh player every time, reading the bytes the warm-up already pulled:
-  // a reused element that failed once would fail again and the ad would vanish
+  // The break takes the element the warm-up already pulled, so its first frame
+  // is decoded and it starts at once; only an ad that was not pulled ahead gets
+  // a fresh player
   function adVideoElement(overlay, ad, poster) {
     const box = overlay.querySelector('.fb-ad-media');
     if (!box) return null;
-    releaseWarm();
-    const el = document.createElement('video');
-    el.className = 'fb-ad-video';
-    el.setAttribute('playsinline', '');
-    el.autoplay = true;
-    el.preload = 'auto';
+    let el;
+    if (warm.el && warm.adId === String(ad.id)) {
+      el = warm.el;
+      warm = { adId: null, el: null };
+    } else {
+      releaseWarm();
+      el = document.createElement('video');
+      el.className = 'fb-ad-video';
+      el.setAttribute('playsinline', '');
+      el.preload = 'auto';
+      if (poster) el.setAttribute('poster', poster);
+      el.src = adVideoSrc(ad);
+    }
     el.muted = false;
     el.volume = 1;
-    if (poster) el.setAttribute('poster', poster);
-    el.src = adVideoSrc(ad);
     box.appendChild(el);
     return el;
   }
@@ -350,6 +357,10 @@ window.Ads = (function () {
     el.muted = !allowed;
     el.volume = 1;
     if (allowed) delete el.dataset.blocked;
+    // A silent start is marked before it begins, so the sound sync that runs on
+    // the play event leaves it muted: an unmuted start the browser refuses is
+    // what stops the clip and starts it again, which is felt as a stutter
+    else el.dataset.blocked = '1';
     const played = el.play();
     if (!played || !played.catch) return;
     played.then(() => {
@@ -703,12 +714,27 @@ window.Ads = (function () {
     layer.innerHTML = `
       <span class="fb-cover-ad-tag">Ad</span>
       ${videoAd
-        ? '<video class="fb-cover-ad-media" playsinline autoplay preload="auto"></video>'
+        ? '<video class="fb-cover-ad-media" playsinline preload="auto"></video>'
         : `<img class="fb-cover-ad-media" src="${escapeHtml(fbImageUrl(ad.media_url, 1200))}" alt="${escapeHtml(ad.title || 'Advertisement')}">`}
       ${ad.title ? `<span class="fb-cover-ad-title">${escapeHtml(ad.title)}</span>` : ''}
       ${adActions(ad, 'fb-cover-ad-contact')}`;
 
-    const adMedia = layer.querySelector('.fb-cover-ad-media');
+    // The clip was pulled while the profile was still painting, so the ad takes
+    // that element as it is: its first frame is already decoded and it starts at
+    // once, with nothing downloaded a second time
+    let adMedia = layer.querySelector('.fb-cover-ad-media');
+    if (videoAd) {
+      if (coverWarm.el && coverWarm.adId === String(ad.id)) {
+        const ready = coverWarm.el;
+        coverWarm = { adId: null, el: null };
+        adMedia.replaceWith(ready);
+        adMedia = ready;
+      } else {
+        // A clip prepared for another ad would only take the connection this
+        // ad needs, so it is let go
+        releaseCoverWarm();
+      }
+    }
     let slotTimer = 0;    // the ad's 30-second turn on the cover
     let watchdog = 0;     // drops an ad whose clip never starts
     // The ad leaves the page flow for a bar pinned under the top bar, so it
@@ -803,10 +829,9 @@ window.Ads = (function () {
       });
       const coverPoster = adPoster(ad);
       if (coverPoster) adMedia.setAttribute('poster', coverPoster);
-      // Google's own address carries the clip, so a play of an ad costs the
-      // deployment no bytes; a browser that refuses it gets the same clip
-      // through the app once, which is the only copy that crosses the deployment
-      adMedia.src = adVideoSrc(ad);
+      // A clip pulled ahead keeps the address it was loaded with: setting the
+      // same one again would throw its buffered bytes away and start it over
+      if (!adMedia.getAttribute('src')) adMedia.src = adVideoSrc(ad);
       // Google's own address carries the clip, so a play of an ad costs the
       // deployment no bytes; a browser that refuses it gets the same clip
       // through the app, which is the only copy that crosses the deployment
@@ -866,6 +891,14 @@ window.Ads = (function () {
           if (failedAd) failed.add(String(ad.id));
           next();
         }, list.length === 1);
+        // The ad that follows starts coming down while this one plays, so its
+        // turn opens on its first frame instead of on a black box. It is picked
+        // the way the next turn will pick it, once this ad's count has moved on
+        const upcoming = coverAds(ownerId).filter(item => !failed.has(String(item.id)));
+        const nextReady = upcoming.filter(item => waitFor(item) === 0);
+        const nextPick = nextReady.length ? nextReady : upcoming;
+        const after = nextPick.length ? nextPick[cursor % nextPick.length] : null;
+        if (after && String(after.id) !== String(ad.id) && isVideoAd(after)) warmCover(after);
       }
 
       next();
