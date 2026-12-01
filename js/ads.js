@@ -228,58 +228,79 @@ window.Ads = (function () {
     return el;
   }
 
-  // Every ad starts with its sound on. Phones refuse a sounding start until the
-  // visitor touches the page, so the ad plays silently for that moment and the
-  // first tap, touch (even the one that starts a scroll) or key press brings the
-  // sound up
-  const SOUND_UNLOCK_EVENTS = ['pointerdown', 'touchstart', 'keydown'];
+  // Every ad plays out loud. A browser refuses a sounding start until the
+  // visitor has touched the page, so the clip runs silently for that moment and
+  // the very first tap, click, touch or key press anywhere brings the sound up —
+  // for the ad on screen then and for every ad after it
+  const SOUND_UNLOCK_EVENTS = ['pointerdown', 'touchstart', 'click', 'keydown'];
+  let soundUnlocked = false;
+  let gestureBound = false;
+  const wantSound = new Set();      // clips the browser started silently
+
+  function listenForSound() {
+    if (gestureBound) return;
+    gestureBound = true;
+    SOUND_UNLOCK_EVENTS.forEach(name => document.addEventListener(name, onGesture, true));
+  }
+
+  function retrySound(el) {
+    wantSound.delete(el);
+    if (!el.isConnected) return;
+    askForSound(el);
+    // A browser can stop a clip it was playing silently the moment it is
+    // unmuted, so the sound is asked for once more a moment later
+    setTimeout(() => {
+      if (el.isConnected && el.paused && !el.ended) askForSound(el);
+    }, 150);
+  }
+
+  // The visitor has touched the page, so a sounding start is allowed from now
+  // on: every clip waiting for its sound gets it, and every ad after this one
+  // starts out loud straight away
+  function onGesture() {
+    soundUnlocked = true;
+    [...wantSound].forEach(retrySound);
+    if (!wantSound.size && gestureBound) {
+      gestureBound = false;
+      SOUND_UNLOCK_EVENTS.forEach(name => document.removeEventListener(name, onGesture, true));
+    }
+  }
+
+  // A clip is always asked for its sound first; a browser that refuses keeps it
+  // running silently instead of freezing it, and the clip waits for the
+  // visitor's first touch, which gives it the sound
+  function askForSound(el, o) {
+    if (!el || !el.isConnected) return;
+    // A touch the browser has already recorded — a tap before the ad mounted —
+    // is enough for the sound, so the ad never starts silent after it
+    if (navigator.userActivation && navigator.userActivation.hasBeenActive) soundUnlocked = true;
+    delete el.dataset.blocked;
+    el.muted = false;
+    el.volume = 1;
+    const played = el.play();
+    if (!played || !played.catch) return;
+    played.catch(() => {
+      el.dataset.blocked = '1';
+      el.muted = true;
+      wantSound.add(el);
+      listenForSound();
+      // A play cut short because the address changed is not a failure
+      el.play().catch(err => {
+        if (o && o.onFail && !(err && err.name === 'AbortError')) o.onFail();
+      });
+      if (o && o.onBlocked) o.onBlocked();
+    });
+  }
 
   function playWithSound(el, opts) {
     const o = opts || {};
-    el.muted = false;
-    el.volume = 1;
-    const attempt = el.play();
-    if (!attempt || !attempt.catch) return;
-    attempt.catch(() => {
-      // A browser that refuses a sounding start runs the clip silently for that
-      // moment, and the first tap brings the sound up
-      el.muted = true;
-      // A browser that stopped the sound is asked for it again at the member's
-      // first gesture, so the clip stays silent until then
-      el.dataset.blocked = '1';
-      // A play cut short because the address changed is not a failure
-      el.play().catch(err => {
-        if (o.onFail && !(err && err.name === 'AbortError')) o.onFail();
-      });
-      if (o.onBlocked) o.onBlocked();
-      const unlock = () => {
-        SOUND_UNLOCK_EVENTS.forEach(name => document.removeEventListener(name, unlock, true));
-        if (!el.isConnected) return;
-        // A browser can stop a clip it was playing silently the moment it is
-        // unmuted, so the sound is asked for again here and once more a moment
-        // later; a browser that still refuses keeps the ad running silently
-        // instead of freezing it
-        const withSound = () => {
-          delete el.dataset.blocked;
-          el.muted = false;
-          el.volume = 1;
-          const played = el.play();
-          if (played && played.catch) played.catch(() => {
-            el.dataset.blocked = '1';
-            el.muted = true;
-            el.play().catch(() => {});
-            if (o.onBlocked) o.onBlocked();
-          });
-        };
-        withSound();
-        setTimeout(() => {
-          if (el.isConnected && el.paused && !el.ended) withSound();
-        }, 150);
-        if (o.onUnmuted) o.onUnmuted();
-      };
-      SOUND_UNLOCK_EVENTS.forEach(name => document.addEventListener(name, unlock, true));
-    });
+    listenForSound();
+    askForSound(el, o);
   }
+
+  // The visitor's first touch is noted even before an ad mounts, so an ad that
+  // appears after it starts out loud at once
+  listenForSound();
 
   // How many times an ad may play, and how long it waits before it plays again
   function playLimit(ad) {
