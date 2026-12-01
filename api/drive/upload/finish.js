@@ -1,6 +1,6 @@
 // The bytes went straight to Drive; this shares the finished file by link and
 // answers where the app should show it.
-import { publishUpload } from '../../_drive.js';
+import { publishUpload } from '../../../lib/drive.js';
 
 export default async function handler(req, res) {
   const id = String((req.query && req.query.id) || '');

@@ -44,7 +44,7 @@ Drive two ways and takes the first that answers.
   Google itself, so they cross the network once; `POST /api/drive/finish` shares
   the finished file and answers where to show it. The session carries the
   browser's own `Origin` (`drive_start_upload` in `server.py`,
-  `createUploadSession` in `api/_drive.js`), which is what makes Google accept
+  `createUploadSession` in `lib/drive.js`), which is what makes Google accept
   that PUT.
 - **Through the app, 4 MB chunks with three in flight.** When the browser cannot
   reach Drive itself, the same file goes to `/api/drive/upload/start`, `/chunk`
@@ -86,6 +86,16 @@ used is the callback — what the Base44 preview needs, so the preview keeps its
 own callback. Sign-in first hops to the fixed address, so the browser arrives at
 the callback with the state cookie that proves it started there.
 Vercel also needs `SUPABASE_SERVICE_ROLE_KEY`, or the connection cannot be saved.
+
+## The Vercel functions in `api/`
+Vercel builds one function per file in `api/` and traces what each entry imports,
+so the shared Google Drive code lives in `lib/drive.js` — outside `api/` — and
+every function imports it with a relative path that keeps the `.js` extension.
+A helper that does not parse takes every endpoint that imports it down with a
+bare `FUNCTION_INVOCATION_FAILED` (config.js keeps working, which makes it look
+like an environment problem), so check the helper before deploying a change to
+it: `node --input-type=module -e "import('./lib/drive.js')"`. Add a new endpoint
+as an ESM file in `api/`, never a helper — helpers belong in `lib/`.
 
 ## Notes
 - No build step, no dependencies, no secrets required.

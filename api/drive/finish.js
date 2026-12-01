@@ -1,6 +1,6 @@
 // Shares a file the browser uploaded straight into Drive, and gives back the
 // address the app shows it from.
-import { settings, canStore, readConnection, shareFile, drivePublicUrl } from '../_drive.js';
+import { settings, canStore, readConnection, shareFile, drivePublicUrl } from '../../lib/drive.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

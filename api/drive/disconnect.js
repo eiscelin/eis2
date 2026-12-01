@@ -1,5 +1,5 @@
 // Forgets the connected Google account, and revokes the token with Google.
-import { readConnection, clearConnection } from '../_drive.js';
+import { readConnection, clearConnection } from '../../lib/drive.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {

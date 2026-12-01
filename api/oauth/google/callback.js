@@ -1,5 +1,5 @@
 // Google sends the admin back here; the refresh token is stored in Supabase.
-import { settings, redirectUri, tokenRequest, saveConnection } from '../../_drive.js';
+import { settings, redirectUri, tokenRequest, saveConnection } from '../../../lib/drive.js';
 
 function readCookie(req, name) {
   const header = req.headers.cookie || '';

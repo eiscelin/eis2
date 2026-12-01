@@ -1,5 +1,5 @@
 // Gives up on an upload that will not finish.
-import { isDriveSession, cancelSession } from '../../_drive.js';
+import { isDriveSession, cancelSession } from '../../../lib/drive.js';
 
 export default async function handler(req, res) {
   const session = String(req.headers['x-drive-upload'] || '');
