@@ -5,6 +5,7 @@
 window.Ads = (function () {
   const BREAK_AFTER_MS = 4000;       // the member's video plays this long before the break
   const IMAGE_AD_MS = 6000;          // an image ad stays on screen this long
+  const COVER_AD_MS = 30000;         // a cover ad's turn on the cover, image or clip
   const DEFAULT_SKIP_SECONDS = 5;    // how long until Skip appears
   const VIDEO_SELECTOR = 'video.fb-post-media-el';
 
@@ -248,8 +249,12 @@ window.Ads = (function () {
     const attempt = el.play();
     if (!attempt || !attempt.catch) return;
     attempt.catch(() => {
-      el.muted = true;
-      el.play().catch(() => { if (o.onFail) o.onFail(); });
+      // A cover ad that cannot start with its sound waits for the member's tap
+      // instead of running silently; every other ad plays muted for that moment
+      if (!o.waitForTap) {
+        el.muted = true;
+        el.play().catch(() => { if (o.onFail) o.onFail(); });
+      }
       if (o.onBlocked) o.onBlocked();
       const unlock = () => {
         SOUND_UNLOCK_EVENTS.forEach(name => document.removeEventListener(name, unlock, true));
@@ -594,13 +599,14 @@ window.Ads = (function () {
       <span class="fb-cover-ad-tag">Ad</span>
       ${videoAd
         ? '<video class="fb-cover-ad-media" playsinline autoplay preload="auto"></video>'
-          + '<button class="fb-cover-ad-sound" type="button" hidden>🔊 Sound</button>'
+          + '<button class="fb-cover-ad-sound" type="button" hidden>🔊 Tap to play with sound</button>'
         : `<img class="fb-cover-ad-media" src="${escapeHtml(fbImageUrl(ad.media_url, 1200))}" alt="${escapeHtml(ad.title || 'Advertisement')}">`}
       ${ad.title ? `<span class="fb-cover-ad-title">${escapeHtml(ad.title)}</span>` : ''}
       ${adActions(ad, 'fb-cover-ad-contact')}`;
 
     const adMedia = layer.querySelector('.fb-cover-ad-media');
-    let imageTimer = 0;
+    let slotTimer = 0;    // the ad's 30-second turn on the cover
+    let quietTimer = 0;   // starts a clip the browser would not start with sound
     // The ad leaves the page flow for a bar pinned under the top bar, so it
     // keeps playing and stays in view while the page scrolls; the spacer keeps
     // the page from jumping and gives pin() the cover's own column to line up
@@ -643,7 +649,8 @@ window.Ads = (function () {
     function restore(failed) {
       if (finished) return;
       finished = true;
-      clearTimeout(imageTimer);
+      clearTimeout(slotTimer);
+      clearTimeout(quietTimer);
       if (heldHere) releaseScroll(holdMark);
       layer.remove();
       spacer.remove();
@@ -665,32 +672,51 @@ window.Ads = (function () {
     if (!holdUsed) {
       holdUsed = true;
       heldHere = true;
-      holdScroll(holdMark, cover, videoAd ? HOLD_MAX_MS : imageMs(ad));
+      holdScroll(holdMark, cover, videoAd ? HOLD_MAX_MS : COVER_AD_MS);
     }
     if (ownCover && ownCover.tagName === 'VIDEO') ownCover.pause();
 
     if (videoAd) {
       adMedia.addEventListener('loadedmetadata', fit, { once: true });
-      if (repeat) adMedia.loop = true;
-      else adMedia.addEventListener('ended', () => restore());
+      // A clip shorter than the 30-second turn loops to fill it; a longer one is
+      // cut when the next ad takes over
+      adMedia.loop = true;
       adMedia.addEventListener('error', () => restore(true));
+      // The turn starts with the clip, so a blocked sound start does not eat
+      // into the ad's 30 seconds; a lone ad keeps playing without a turn timer
+      adMedia.addEventListener('playing', () => {
+        if (repeat || slotTimer) return;
+        slotTimer = setTimeout(() => restore(), COVER_AD_MS);
+      });
       const coverPoster = adPoster(ad);
       if (coverPoster) adMedia.setAttribute('poster', coverPoster);
       adMedia.src = coverVideoSrc(ad);
       const soundBtn = layer.querySelector('.fb-cover-ad-sound');
-      // A browser that only allows a silent start plays the ad muted and offers
-      // the Sound button, so one tap brings the sound up
+      // The ad's sound is on by default: a browser that refuses a sounding start
+      // leaves the clip on its poster and starts it with sound at the member's
+      // first tap anywhere. Only a member who never touches the page gets the
+      // clip running silently with the Sound button
       const silent = () => {
         adMedia.dataset.sound = '0';
         adMedia.muted = true;
         soundBtn.hidden = false;
       };
-      // Sound on from the first frame — unless another clip already has it — and
-      // a blocked start gives the sound back at the member's first tap anywhere
+      const waitForTap = () => {
+        adMedia.pause();
+        silent();
+        clearTimeout(quietTimer);
+        quietTimer = setTimeout(() => {
+          if (!adMedia.paused) return;
+          silent();
+          adMedia.play().catch(() => restore(true));
+        }, HOLD_MAX_MS);
+      };
       playWithSound(adMedia, {
+        waitForTap: true,
         onFail: () => restore(true),
-        onBlocked: silent,
+        onBlocked: waitForTap,
         onUnmuted: () => {
+          clearTimeout(quietTimer);
           delete adMedia.dataset.sound;
           soundBtn.hidden = true;
           syncCoverSound();
@@ -698,27 +724,24 @@ window.Ads = (function () {
       });
       soundBtn.addEventListener('click', event => {
         event.stopPropagation();
+        clearTimeout(quietTimer);
         delete adMedia.dataset.sound;
         soundBtn.hidden = true;
         adMedia.muted = false;
         adMedia.volume = 1;
         // Another clip may hold the sound already: then the cover stays quiet
         syncCoverSound();
-        // Unmuting a clip that is already running needs no play(); one the
-        // browser stopped for want of a gesture starts again here, and a
-        // browser that still refuses sound keeps the button up
-        if (adMedia.paused) {
-          const attempt = adMedia.play();
-          if (attempt && attempt.catch) attempt.catch(silent);
-        }
+        // The clip waits on its poster until this tap, so it starts here with
+        // its sound on; a browser that still refuses keeps the button up
+        const attempt = adMedia.play();
+        if (attempt && attempt.catch) attempt.catch(waitForTap);
       });
     } else {
       if (adMedia.complete) fit();
       else adMedia.addEventListener('load', fit, { once: true });
       adMedia.addEventListener('error', () => restore(true), { once: true });
-      // An image ad always keeps its own time on screen, then hands the cover
-      // back to the member
-      imageTimer = setTimeout(() => restore(), imageMs(ad));
+      // An image ad keeps the same 30-second turn as a clip; a lone ad stays up
+      if (!repeat) slotTimer = setTimeout(() => restore(), COVER_AD_MS);
     }
   }
 
@@ -742,13 +765,10 @@ window.Ads = (function () {
         const pick = ready.length ? ready : list;
         const ad = pick[cursor++ % pick.length];
         markPlayed(ad);
-        // An image ad gives the cover back to the member after its seconds; only
-        // another ready ad takes over from there
-        const imageAd = !isVideoAd(ad);
+        // Every approved ad takes its own 30-second turn on the cover, image or
+        // clip, so several ads alternate for as long as the profile is open
         paintCoverAd(cover, ad, failedAd => {
           if (failedAd) failed.add(String(ad.id));
-          if (imageAd && !list.some(other => String(other.id) !== String(ad.id)
-            && !failed.has(String(other.id)) && waitFor(other) === 0)) return;
           next();
         }, list.length === 1);
       }
